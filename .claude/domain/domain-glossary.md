@@ -148,6 +148,22 @@
 
 ---
 
+## Workflow Concepts (Continued)
+
+### Feature Flags
+
+**Definition**: Configuration switches that enable/disable features without deploying code
+
+**Usage**: Control rollout of new features, A/B testing, gradual rollout
+
+**Tools**: LaunchDarkly, Split.io, or custom implementation
+
+**Best Practice**: Use for high-risk features, avoid technical debt from unused flags
+
+**Added**: 2026-01-05 (Developer 4)
+
+---
+
 ## Development Tools
 
 ### uv
