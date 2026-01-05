@@ -275,6 +275,9 @@ gh pr create
 
 # Search for specific info
 /recall "pytest"
+
+# Check database connection
+devspace run python -c "from app.db import engine; print(engine.url)"
 ```
 
 ---
