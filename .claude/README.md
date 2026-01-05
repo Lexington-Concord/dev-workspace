@@ -55,12 +55,12 @@ Reusable patterns and guidelines:
 ### Option 1: Copy to Your Project
 
 ```bash
-# Copy entire .claude-oss directory to your project
-cp -r .claude-oss /path/to/your/project/.claude
+# Copy entire .claude directory to your project
+cp -r .claude /path/to/your/project/.claude
 
 # Or copy specific agents/commands you need
-cp .claude-oss/agents/code-reviewer.md /path/to/your/project/.claude/agents/
-cp .claude-oss/commands/review-quick.md /path/to/your/project/.claude/commands/
+cp .claude/agents/code-reviewer.md /path/to/your/project/.claude/agents/
+cp .claude/commands/review-quick.md /path/to/your/project/.claude/commands/
 ```
 
 ### Option 2: Reference from Central Location
@@ -69,7 +69,7 @@ Keep templates in one place and symlink to projects:
 
 ```bash
 # In your project
-ln -s /path/to/.claude-oss /path/to/your/project/.claude
+ln -s /path/to/.claude /path/to/your/project/.claude
 ```
 
 ### Option 3: Pick and Choose

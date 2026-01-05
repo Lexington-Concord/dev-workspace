@@ -9,7 +9,7 @@ Design a comprehensive context management system for an agentic-first developmen
 ### Workspace Structure
 ```
 claude-configs/
-├── .claude-oss/          # Universal templates (agents, commands, shared docs)
+├── .claude/          # Universal templates (agents, commands, shared docs)
 ├── backend-template/     # FastAPI-specific template
 ├── CLAUDE.md            # Core configuration
 ├── PYTHON-PATTERNS.md   # Python standards
@@ -62,7 +62,7 @@ claude-configs/
 - Location: `claude-configs/.claude/commands/init-microservice.md`
 - Functionality:
   - Create new repo with backend-template structure
-  - Symlink .claude-oss/ for centralized management
+  - Symlink .claude/ for centralized management
   - Initialize git, set up remote
   - Configure service-specific settings (name, port, DB)
   - Generate initial OpenAPI spec
@@ -72,7 +72,7 @@ claude-configs/
 - Location: `claude-configs/.claude/commands/sync-templates.md`
 - Functionality:
   - Pull latest from claude-configs repo
-  - Update symlinked .claude-oss/ in all services
+  - Update symlinked .claude/ in all services
   - Report what changed
   - Run compatibility checks
 
@@ -241,9 +241,9 @@ Tools:
 ```
 For each microservice repo:
   .claude/
-    agents/ -> ../../claude-configs/.claude-oss/agents/  (symlink)
-    commands/ -> ../../claude-configs/.claude-oss/commands/  (symlink)
-    shared/ -> ../../claude-configs/.claude-oss/shared/  (symlink)
+    agents/ -> ../../claude-configs/.claude/agents/  (symlink)
+    commands/ -> ../../claude-configs/.claude/commands/  (symlink)
+    shared/ -> ../../claude-configs/.claude/shared/  (symlink)
 
     # Service-specific overrides (not symlinked)
     domain/           # Business domain knowledge (unique per service)
@@ -304,19 +304,19 @@ Implementation:
 - **Deliverable**: Memory templates with examples
 
 **Chunk 1.2**: `/domain-context` skill (1 day)
-- ⏳ Create `.claude-oss/commands/domain-context.md`
+- ⏳ Create `.claude/commands/domain-context.md`
 - ⏳ Loads all memory files for current service
 - ⏳ Displays in readable format
 - ⏳ Test with sample domain data
 - **Deliverable**: Working domain-context skill
 
 **Chunk 1.3**: `/init-microservice` skill (2-3 days)
-- ⏳ Create `.claude-oss/commands/init-microservice.md`
+- ⏳ Create `.claude/commands/init-microservice.md`
 - ⏳ Functionality:
   - Accept service name, port, description
   - Create new directory structure
   - Copy backend-template/
-  - Set up symlinks to .claude-oss/
+  - Set up symlinks to .claude/
   - Initialize git repo
   - Copy memory templates to .claude/domain/
   - Generate initial README
@@ -324,18 +324,18 @@ Implementation:
 - **Deliverable**: init-microservice skill + 2 test services
 
 **Chunk 1.4**: `/sync-templates` skill (1 day)
-- ⏳ Create `.claude-oss/commands/sync-templates.md`
+- ⏳ Create `.claude/commands/sync-templates.md`
 - ⏳ Pull latest claude-configs
 - ⏳ Update symlinks across all services
 - ⏳ Report changes
 - **Deliverable**: sync-templates skill
 
 **Chunk 1.5**: `/remember` and `/recall` skills (1-2 days)
-- ⏳ Create `.claude-oss/commands/remember.md`
+- ⏳ Create `.claude/commands/remember.md`
   - Parse conversation for key insights
   - Categorize (domain, architecture, mistake, pattern)
   - Append to appropriate .claude/domain/*.md
-- ⏳ Create `.claude-oss/commands/recall.md`
+- ⏳ Create `.claude/commands/recall.md`
   - Search memory files
   - Load relevant context
   - Support semantic search (simple keyword matching initially)
@@ -353,7 +353,7 @@ Implementation:
   - `update_issue(issue_number, status, comment?)`
   - `link_commit_to_issue(commit_sha, issue_number)`
   - `sync_roadmap_to_project()` - Parse ROADMAP.md, create/update issues
-- ⏳ Create `.claude-oss/commands/plan-sync.md` skill
+- ⏳ Create `.claude/commands/plan-sync.md` skill
   - Reads ROADMAP.md
   - Updates GitHub issues with progress
   - Closes completed issues
@@ -545,7 +545,7 @@ Implementation:
 **Goal**: Skills for coordinating changes across multiple microservices
 
 **Chunk 7.1**: `/cross-repo-change` skill (2-3 days)
-- ⏳ Create `.claude-oss/commands/cross-repo-change.md`
+- ⏳ Create `.claude/commands/cross-repo-change.md`
 - ⏳ Use worktrees for parallel changes
 - ⏳ Coordinate API contract updates
 - ⏳ Run integration tests
@@ -623,15 +623,15 @@ Each chunk is independently valuable and testable. Can pause/adjust between phas
 - ✅ `claude-configs/ROADMAP.md` - This plan, saved permanently in repo
 
 ### New Skills (Phase 1)
-- ⏳ `.claude-oss/commands/domain-context.md` - Load domain memory into conversation
-- ⏳ `.claude-oss/commands/init-microservice.md` - Bootstrap new service from template
-- ⏳ `.claude-oss/commands/sync-templates.md` - Update .claude configs across repos
-- ⏳ `.claude-oss/commands/remember.md` - Capture learnings to memory files
-- ⏳ `.claude-oss/commands/recall.md` - Search and load relevant memory
-- ⏳ `.claude-oss/commands/plan-sync.md` - Sync ROADMAP.md with GitHub issues
+- ⏳ `.claude/commands/domain-context.md` - Load domain memory into conversation
+- ⏳ `.claude/commands/init-microservice.md` - Bootstrap new service from template
+- ⏳ `.claude/commands/sync-templates.md` - Update .claude configs across repos
+- ⏳ `.claude/commands/remember.md` - Capture learnings to memory files
+- ⏳ `.claude/commands/recall.md` - Search and load relevant memory
+- ⏳ `.claude/commands/plan-sync.md` - Sync ROADMAP.md with GitHub issues
 
 ### Cross-Repo Skills (Phase 7)
-- ⏳ `.claude-oss/commands/cross-repo-change.md` - Coordinate changes across services
+- ⏳ `.claude/commands/cross-repo-change.md` - Coordinate changes across services
 
 ### Memory Structure (Phase 1)
 - ⏳ `.claude-memory/template-domain-glossary.md` - Business terms, concepts
