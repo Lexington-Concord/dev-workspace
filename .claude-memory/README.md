@@ -323,6 +323,85 @@ This memory system aligns with **ROADMAP.md Phase 3** architecture:
 
 ---
 
+## Git Workflow & Merge Behavior
+
+### Union Merge Strategy
+
+Memory files use **union merge strategy** to automatically combine changes from multiple branches.
+
+**Configuration**: `.gitattributes` file specifies:
+```
+.claude/domain/*.md merge=union
+.claude-memory/templates/*.md merge=union
+```
+
+**How It Works**:
+- When two developers modify the same section, git keeps BOTH changes
+- No manual conflict resolution needed for append-only content
+- Perfect for command lists, glossary entries, and mistake logs
+
+**Example**:
+```bash
+# Developer 1 adds command
+git checkout -b feature/add-command-1
+# Edit dev-commands.md, add "# Check database connection"
+git commit -am "Add database connection check"
+
+# Developer 2 adds different command (from main)
+git checkout main
+git checkout -b feature/add-command-2
+# Edit dev-commands.md, add "# Reset local database"
+git commit -am "Add database reset command"
+
+# Merge both branches
+git checkout main
+git merge feature/add-command-1  # Fast-forward
+git merge feature/add-command-2  # Union merge - both commands preserved!
+```
+
+**Result**: Both commands appear in dev-commands.md automatically!
+
+### When Union Merge Might Cause Issues
+
+**Scenario 1: Conflicting Definitions**
+If two developers define the SAME term differently in domain-glossary.md, union merge will keep both definitions.
+
+**Solution**: Review merged content, manually deduplicate
+
+**Scenario 2: Timestamp Updates**
+Multiple "Last Updated" lines might appear.
+
+**Solution**: Manually clean up after merge, keep latest timestamp
+
+### Best Practices for Memory File Changes
+
+1. **Pull before editing**: `git pull` to get latest changes
+2. **Append when possible**: Add new content at end of sections
+3. **One concept per commit**: Makes it easier to review merged content
+4. **Review after merge**: Check that union merge produced sensible results
+5. **Communicate on large changes**: Coordinate with team if restructuring files
+
+### Manual Conflict Resolution (Rare)
+
+If you need to manually resolve conflicts:
+```bash
+# View conflict markers
+git diff
+
+# Edit file to remove markers and combine content
+# <<<<<<< HEAD
+# Your changes
+# =======
+# Their changes
+# >>>>>>> branch-name
+
+# Mark as resolved
+git add .claude/domain/filename.md
+git commit
+```
+
+---
+
 ## Troubleshooting
 
 ### "Directory `.claude/domain/` not found"
@@ -339,6 +418,17 @@ This memory system aligns with **ROADMAP.md Phase 3** architecture:
 - Information not documented yet → use `/remember` to add it
 - Using wrong search terms → try synonyms or broader terms
 - File doesn't exist → check if `.claude/domain/` is set up
+
+### Unexpected Merge Results
+
+**Problem**: After merging branches, memory file has duplicate or conflicting content
+
+**Solution**:
+1. This is expected with union merge strategy
+2. Review the merged content
+3. Manually deduplicate or reconcile conflicts
+4. Commit the cleaned-up version
+5. Consider coordinating with team on large structural changes
 
 ---
 
