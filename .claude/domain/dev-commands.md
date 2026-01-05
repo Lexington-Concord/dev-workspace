@@ -278,6 +278,8 @@ gh pr create
 
 # Check database connection
 devspace run python -c "from app.db import engine; print(engine.url)"
+# Reset local database (DANGEROUS)
+devspace run alembic-downgrade base && devspace run alembic-upgrade head
 ```
 
 ---
