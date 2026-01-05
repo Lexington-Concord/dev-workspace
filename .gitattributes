@@ -1,0 +1,8 @@
+# Git Attributes for workspace-template
+
+# Memory files use union merge strategy to combine changes from both sides
+# This is ideal for append-only content like command lists, glossary entries, and mistakes
+.claude/domain/*.md merge=union
+
+# Memory templates also use union merge (for upstream updates)
+.claude-memory/templates/*.md merge=union
