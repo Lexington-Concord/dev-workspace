@@ -275,6 +275,9 @@ gh pr create
 
 # Search for specific info
 /recall "pytest"
+
+# Reset local database (DANGEROUS)
+devspace run alembic-downgrade base && devspace run alembic-upgrade head
 ```
 
 ---
