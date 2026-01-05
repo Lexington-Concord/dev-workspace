@@ -384,7 +384,23 @@
 
 ---
 
-**Last Updated**: 2026-01-05 (Day 4 - Phase 1.4)
+---
+
+## New Tool: pytest-xdist
+
+**Definition**: Parallel test execution plugin for pytest
+
+**Commands**:
+- `uv run pytest -n auto` - Auto-detect CPU count and parallelize
+- `uv run pytest -n 4` - Use 4 workers
+
+**Why pytest-xdist**: Speeds up test suite execution for large codebases
+
+**Added**: 2026-01-05 (Developer 3)
+
+---
+
+**Last Updated**: 2026-01-05 (Day 5 - Developer 3 addition)
 **Maintainer**: Matthew / workspace-template team
 
 *Update this file when:*
