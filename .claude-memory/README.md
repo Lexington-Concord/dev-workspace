@@ -4,6 +4,8 @@
 
 This directory contains memory templates that provide persistent context to Claude Code across sessions. Never explain dev commands, database schema, or domain concepts again.
 
+**See also**: [SYMLINK-DECISION.md](SYMLINK-DECISION.md) - Implementation approach for distributing `.claude/` to microservices
+
 ---
 
 ## Quick Start
