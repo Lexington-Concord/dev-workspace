@@ -491,6 +491,215 @@ python -c "import json; from app.main import app; print(json.dumps(app.openapi()
 
 ---
 
+# Subagent Usage Patterns
+
+Claude Code workflow commands that leverage specialized subagents for automated tasks.
+
+## When to Use Each Subagent
+
+### /simplify - Code Simplifier
+
+**Use after:**
+- Feature implementation (before PR)
+- Code review fixes (if complexity increased)
+- Parallel agent work completes
+- Refactoring sessions
+
+**What it does:**
+- Removes unnecessary complexity
+- Eliminates code duplication (DRY violations)
+- Reduces over-engineering
+- Removes unused imports/variables
+- Flattens nested logic
+
+**Example:**
+```bash
+# After implementing user authentication
+/simplify
+```
+
+**Output:**
+- Lines of code reduction (%)
+- Cyclomatic complexity improvement
+- Functions/classes removed
+- Verification results (ruff + mypy + tests)
+
+### /verify - Application Verifier
+
+**Use before:**
+- Creating pull requests
+- Deploying to staging/production
+- Merging feature branches
+- Tagging releases
+
+**What it does:**
+- Runs full test suite with coverage
+- Runs mypy type checking
+- Runs ruff linting
+- Checks database migrations
+- Verifies API health endpoints
+- Runs smoke tests
+- Validates K8s manifests
+- Builds documentation
+
+**Example:**
+```bash
+# Before creating PR
+/verify
+```
+
+**Output:**
+- Comprehensive verification report
+- Pass/fail status for each check
+- Coverage metrics
+- Deployment readiness assessment
+
+### integration-tester - Integration Validator
+
+**Use after:**
+- Parallel agent work completes
+- Multiple review agents fix issues simultaneously
+- `/feature-parallel` executes
+
+**What it does:**
+- Runs full test suite on integrated code
+- Runs mypy on all modified files
+- Checks for API contract breaks
+- Verifies cross-agent consistency
+- Detects circular dependencies
+
+**Example:**
+```bash
+# Automatically called after /feature-parallel
+# Or manually via Task tool:
+Task(subagent_type="integration-tester", ...)
+```
+
+**Output:**
+- Integration test results
+- Conflict detection
+- Cross-agent consistency report
+
+### test-generator - Test Coverage Gap Filler
+
+**Use when:**
+- Coverage drops below 80% threshold
+- After feature implementation
+- Code review requests more tests
+- After refactoring (tests removed/invalidated)
+
+**What it does:**
+- Analyzes coverage gaps
+- Reads existing test patterns
+- Generates tests following project conventions
+- Verifies new tests pass
+- Reports coverage improvement
+
+**Example:**
+```bash
+# If coverage at 72%, below 80% threshold
+Task(subagent_type="test-generator", ...)
+```
+
+**Output:**
+- Before/after coverage metrics
+- Tests generated (count, types)
+- Coverage improvement (%)
+
+## Workflow Integration
+
+### Standard Commit Workflow
+
+```bash
+1. Implement feature
+2. /simplify                # Reduce complexity
+3. /verify                  # Comprehensive validation
+4. git commit               # Create commit
+5. Create PR
+```
+
+### Parallel Feature Workflow
+
+```bash
+1. /feature-parallel "feature description"
+   → Spawns parallel agents in worktrees
+   → Agents work simultaneously
+   → integration-tester validates combined work (automatic)
+2. /simplify                # Clean up complexity
+3. /verify                  # End-to-end validation
+4. /feature-merge           # Integrate worktrees
+5. Create PR
+```
+
+### Code Review Fix Workflow
+
+```bash
+1. Receive code review with 5+ issues
+2. Spawn parallel agents to fix issues
+   → Agent A: Fix security issues
+   → Agent B: Fix performance issues
+   → Agent C: Fix test issues
+3. integration-tester validates (automatic after parallel work)
+4. /simplify                # Clean up any complexity introduced
+5. /verify                  # Ensure all checks pass
+6. Push fixes
+```
+
+## Subagent Decision Tree
+
+```
+Task Type?
+│
+├─ Feature complete, ready for PR?
+│  → /simplify → /verify → Create PR
+│
+├─ Multiple independent subtasks?
+│  → /feature-parallel → integration-tester → /simplify → /verify
+│
+├─ Coverage below 80%?
+│  → test-generator
+│
+├─ Before deployment?
+│  → /verify
+│
+└─ After parallel agent work?
+   → integration-tester (automatic)
+```
+
+## Best Practices
+
+### DO Use Subagents For
+
+- ✅ Repetitive quality checks (`/verify`)
+- ✅ Complex analysis (coverage gaps, complexity metrics)
+- ✅ Post-parallel-work validation (`integration-tester`)
+- ✅ Automated test generation
+- ✅ Code simplification after implementation
+
+### DON'T Use Subagents For
+
+- ❌ Single-file simple edits (no `/simplify` needed)
+- ❌ Documentation-only changes (no `/verify` needed)
+- ❌ Exploratory work (use direct tools instead)
+- ❌ Quick prototypes (no quality gates needed)
+
+## Performance Considerations
+
+- **Hooks (auto-format):** <2 seconds per file (synchronous)
+- **/verify:** 2-5 minutes (full test suite + all checks)
+- **/simplify:** 1-3 minutes (depends on file count)
+- **integration-tester:** 2-4 minutes (full test suite + mypy)
+- **test-generator:** 3-6 minutes (coverage analysis + test generation)
+
+## Reference
+
+- **Agents:** See `.claude/agents/*.md` for detailed specifications
+- **Commands:** See `.claude/commands/*.md` for usage details
+- **Hooks:** See `.claude/hooks/README.md` for hook documentation
+- **Workflow:** See `CLAUDE.md` for coding standards and workflows
+
+---
+
 This is free and unencumbered software released into the public domain.
 
 For more information, please refer to <http://unlicense.org/>

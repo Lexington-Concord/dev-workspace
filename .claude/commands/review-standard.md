@@ -76,11 +76,27 @@ Task(subagent_type="test-reviewer", ...)
 - Minor changes
 - Issues you can identify inline
 
-### 4. Consolidate Findings
+### 4. Integration Testing (if parallel fixes)
+
+**If review agents implement fixes in parallel:**
+
+```python
+# After parallel fix agents complete
+Task(subagent_type="integration-tester", ...)
+```
+
+integration-tester will:
+- Run full test suite on integrated code
+- Run mypy on all modified files
+- Check for API contract breaks
+- Verify no conflicts between agents' fixes
+
+### 5. Consolidate Findings
 
 - Combine your findings with agent findings
 - Deduplicate issues
 - Organize by severity (Critical, Major, Low)
+- Include integration test results (if run)
 - Format using standard output format
 
 ## Output Format

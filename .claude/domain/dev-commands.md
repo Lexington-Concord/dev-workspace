@@ -23,8 +23,12 @@
 - `uv run ruff format` - Format code
 - `uv run mypy` - Type check (run serially, NOT in parallel) ⚠️
 - `uv run mypy --strict` - Strict type checking
+- `uv run ruff check /path/to/dir` - Lint specific directory
+- `uv run mypy /path/to/dir` - Type check specific directory
 
-**CRITICAL**: Always run `ruff check` before `mypy`. Ruff is parallel-safe, mypy is NOT.
+**CRITICAL**:
+- Always run `ruff check` before `mypy`. Ruff is parallel-safe, mypy is NOT.
+- **ALWAYS use `uv run` prefix** for Python tools (ruff, mypy, pytest, etc.) - never run them directly!
 
 ### Pre-commit Hooks
 - `uv run pre-commit run --all-files` - Run all pre-commit hooks

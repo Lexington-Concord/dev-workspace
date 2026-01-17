@@ -63,15 +63,34 @@ for agent_id in agent_ids:
     results.append(TaskOutput(task_id=agent_id, block=True))
 ```
 
-### 4. Consolidate Findings
+### 4. Integration Testing (MANDATORY)
+
+**After all review agents complete, run integration-tester:**
+
+```python
+# Run integration tests on combined changes
+Task(subagent_type="integration-tester", ...)
+```
+
+integration-tester will:
+- Run full test suite on integrated code
+- Run mypy across all modified files
+- Check for API contract breaks between agents
+- Verify cross-agent consistency (no conflicts)
+- Detect circular dependencies introduced
+
+**Critical:** Parallel agents may make compatible changes in isolation that conflict when integrated.
+
+### 5. Consolidate Findings
 
 - Merge findings from all agents
 - Deduplicate overlapping issues
 - Cross-reference related findings
+- **Include integration test results**
 - Organize by severity
 - Add cross-cutting observations
 
-### 5. Generate Comprehensive Report
+### 6. Generate Comprehensive Report
 
 Include:
 - Arch itecture overview

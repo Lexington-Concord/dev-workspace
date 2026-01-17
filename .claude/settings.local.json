@@ -1,0 +1,67 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(.claude/hooks/**/*)",
+      "Bash(git worktree:*)",
+      "Bash(git add:*)",
+      "Bash(git checkout:*)",
+      "Bash(git commit:*)",
+      "Bash(pnpm format:*)",
+      "Bash(pnpm exec tsc:*)",
+      "Bash(python -m py_compile:*)",
+      "Bash(git -C ./fastapi-template-test-instance: *)",
+      "Bash(uv run alembic:*)",
+      "Bash(uv run mypy:*)",
+      "Bash(uv run pytest:*)",
+      "Bash(uv run ruff:*)",
+      "Bash(docker compose -f tests/docker-compose.yml:*)",
+      "Skill(domain-context)",
+      "Skill(domain-context:*)",
+      "Bash(uv run python:*)",
+      "Bash(uv sync:*)",
+      "Bash(/home/matt/workspace/meta-work/fastapi-template/scripts/manage-test-instance.sh:*)",
+      "Bash(uv run copier recopy --overwrite --trust fastapi-template-test-instance)",
+      "Bash(uv run copier copy --data=project_name=\"FastAPI Test\" --data=project_slug=\"fastapi_test\" --data=description=\"Test instance for Phase 1 review\" --data=port=8000 --overwrite fastapi-template fastapi-template-test-instance)",
+      "Skill(review-standard)",
+      "Skill(review-standard:*)",
+      "Bash(copier copy:*)",
+      "Bash(git -C /home/matt/workspace/meta-work/fastapi-template-test-instance:*)",
+      "Bash(git -C /home/matt/workspace/meta-work/fastapi-template diff)",
+      "Bash(git -C /home/matt/workspace/meta-work/fastapi-template log:*)",
+      "Bash(diff:*)",
+      "Bash(bash scripts/manage-test-instance.sh:*)",
+      "Bash(./scripts/manage-test-instance.sh generate:*)",
+      "Bash(./scripts/manage-test-instance.sh:*)",
+      "Skill(ralph-loop:ralph-loop)",
+      "Skill(ralph-loop:ralph-loop:*)",
+      "Skill(feature-parallel)",
+      "Skill(feature-parallel:*)",
+      "Bash(./scripts/templatize.sh:*)",
+      "Bash(uv run sphinx-build:*)",
+      "Bash(git -C /home/matt/workspace/meta-work/fastapi-template status)",
+      "Bash(git -C /home/matt/workspace/meta-work/fastapi-template diff --name-only HEAD)",
+      "Bash(git -C /home/matt/workspace/meta-work/fastapi-template diff --name-only)"
+    ],
+    "deny": [
+      "Edit(../**/alembic/versions/*.py)",
+      "Bash(mypy:*)",
+      "Bash(python -m:*)",
+      "Bash(ruff:*)"
+    ],
+    "ask": []
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/auto-format.sh",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

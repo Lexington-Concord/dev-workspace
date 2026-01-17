@@ -85,9 +85,28 @@ When all agents finish:
 - Identifies integration points
 - Suggests merge order
 
+### 6. Integration Testing (MANDATORY)
+
+**After all parallel agents complete:**
+
+```python
+# Run integration-tester on combined work
+Task(subagent_type="integration-tester", ...)
+```
+
+integration-tester will:
+- Run full test suite on integrated code
+- Run mypy across all modified files
+- Check for API contract breaks between agents
+- Verify cross-agent consistency
+- Catch integration bugs
+
+**Critical:** Agents work independently. Integration bugs only appear when changes combine.
+
 ## After Completion
 
-Use `/feature-merge` to integrate all parallel work into main branch.
+1. **Integration testing passes** → Use `/feature-merge` to integrate
+2. **Integration testing fails** → Fix conflicts, re-test, then merge
 
 ## Best Practices
 
