@@ -1,4 +1,4 @@
 [submodule "backend-template"]
-	path = backend-template
+	path = fastapi-template
 	url = git@github.com:mattwwarren/fastapi-template.git
 	branch = feat/claude
