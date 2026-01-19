@@ -2,6 +2,7 @@
   "permissions": {
     "allow": [
       "Bash(.claude/hooks/**/*)",
+      "Bash(python3 $HOME/.claude/scripts/sync_notion_plan.py:*)",
       "Bash(git worktree:*)",
       "Bash(git add:*)",
       "Bash(git checkout:*)",
@@ -40,7 +41,17 @@
       "Bash(uv run sphinx-build:*)",
       "Bash(git -C /home/matt/workspace/meta-work/fastapi-template status)",
       "Bash(git -C /home/matt/workspace/meta-work/fastapi-template diff --name-only HEAD)",
-      "Bash(git -C /home/matt/workspace/meta-work/fastapi-template diff --name-only)"
+      "Bash(git -C /home/matt/workspace/meta-work/fastapi-template diff --name-only)",
+      "Bash(wc:*)",
+      "Skill(ralph-loop:help)",
+      "Skill(ralph-loop:help:*)",
+      "mcp__plugin_Notion_notion__API-post-search",
+      "mcp__plugin_Notion_notion__API-create-a-data-source",
+      "mcp__plugin_Notion_notion__API-patch-block-children",
+      "mcp__plugin_Notion_notion__API-get-block-children",
+      "mcp__plugin_Notion_notion__API-query-data-source",
+      "mcp__plugin_Notion_notion__API-retrieve-a-page",
+      "mcp__plugin_Notion_notion__API-delete-a-block"
     ],
     "deny": [
       "Edit(../**/alembic/versions/*.py)",
@@ -58,6 +69,16 @@
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/auto-format.sh",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "TodoWrite",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME\"/.claude/hooks/post_todo_complete.sh",
             "timeout": 30
           }
         ]
