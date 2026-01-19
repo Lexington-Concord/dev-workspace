@@ -506,6 +506,145 @@ If hooks become slow on large files, adjust timeout in settings.
 
 **Lesson:** Agent completion ≠ task completion. Integration verification is mandatory.
 
+# Session Tracking
+
+**Session tracking enables seamless work resumption across sessions.**
+
+## Quick Reference
+
+**Start session:**
+- Add plan marker: `📍 Working on: plan-name`
+
+**End session:**
+```bash
+/session-done          # Auto-detects plan from marker
+/session-done --sync   # Include Notion sync
+```
+
+**Resume session:**
+- Copy resumption prompt from `.handoffs/session-YYYY-MM-DD-HHMM.md`
+- Paste into new Claude session
+
+## Documentation
+
+**Full documentation:** `~/.claude/docs/SESSION_TRACKING.md`
+
+**Covers:**
+- Plan marker system
+- Handoff document structure
+- Integration with TodoWrite, parallel agents, plan mode
+- Troubleshooting
+- Best practices
+
+# Plan Decomposition
+
+**Auto-decompose plans into hierarchical sub-plans.**
+
+Automatically split plans with "## Phase N:" sections into separate sub-plan files with proper frontmatter and Notion sync.
+
+## Quick Reference
+
+```bash
+/decompose-plan                    # Auto-detect from marker
+/decompose-plan --dry-run          # Preview without creating files
+/decompose-plan --sync             # Decompose and sync to Notion
+/decompose-plan --force            # Overwrite existing sub-plans
+/decompose-plan --category impl    # Force all to implementation/
+```
+
+## What It Does
+
+1. **Detects phases** - Finds "## Phase N:" sections in main.md
+2. **Creates sub-plan files** - One file per phase in category directories
+3. **Updates frontmatter** - Adds sub_plans array to main.md
+4. **Syncs to Notion** - Creates parent-child page relationships (optional)
+
+## Category Assignment
+
+Phases auto-categorized by keywords:
+
+- **verification/** - test, testing, validation, verification
+- **approaches/** - approach, design, analysis, research
+- **implementation/** - implement, build, create, develop (default)
+
+## Directory Structure
+
+```
+~/.claude/plans/my-project/
+├── main.md                          # Root plan (plan_type: root)
+├── .backups/                        # Automatic backups
+├── .handoffs/                       # Session documents
+├── implementation/
+│   ├── phase-1-setup.md            # Sub-plan
+│   └── phase-2-core.md             # Sub-plan
+└── verification/
+    └── phase-3-testing.md          # Sub-plan
+```
+
+## Sub-Plan Frontmatter
+
+Each generated sub-plan includes:
+
+```yaml
+---
+plan_root: my-project
+plan_type: sub_plan
+sub_plan_id: phase-1-setup
+sub_plan_category: implementation
+parent_path: ../../main.md
+status: not_started
+created: '2026-01-19T04:00:00+00:00'
+# Notion fields populated on first sync
+notion_page_id: null
+checksum: null
+sync_status: not_synced
+---
+```
+
+## Notion Integration
+
+With `--sync` flag:
+- Main plan synced first (parent page)
+- Each sub-plan creates child page
+- Sub-plans added to Plans database
+- Navigation section auto-generated in main.md
+
+## Usage Examples
+
+**Basic decomposition:**
+```bash
+# Add marker
+📍 Working on: auth-system
+
+# Decompose
+/decompose-plan
+```
+
+**Dry run first:**
+```bash
+/decompose-plan --dry-run
+# Review output
+/decompose-plan  # Then run for real
+```
+
+**With Notion sync:**
+```bash
+/decompose-plan --sync
+```
+
+## Documentation
+
+**Full documentation:** `~/.claude/commands/decompose-plan.md`
+
+**Covers:**
+- Section detection patterns
+- Category heuristics
+- File naming conventions
+- Frontmatter structure
+- Notion sync workflow
+- Error handling
+- Troubleshooting
+
 # Ralph Loop Plugin
 
 **Iterative development loop for autonomous task completion.**

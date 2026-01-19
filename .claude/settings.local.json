@@ -51,7 +51,8 @@
       "mcp__plugin_Notion_notion__API-get-block-children",
       "mcp__plugin_Notion_notion__API-query-data-source",
       "mcp__plugin_Notion_notion__API-retrieve-a-page",
-      "mcp__plugin_Notion_notion__API-delete-a-block"
+      "mcp__plugin_Notion_notion__API-delete-a-block",
+      "Read(//home/matthew/.claude/scripts/**)"
     ],
     "deny": [
       "Edit(../**/alembic/versions/*.py)",
