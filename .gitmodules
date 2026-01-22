@@ -2,3 +2,6 @@
 	path = fastapi-template
 	url = git@github.com:mattwwarren/fastapi-template.git
 	branch = feat/claude
+[submodule "react-template"]
+	path = react-template
+	url = git@github.com:mattwwarren/react-template.git
