@@ -11,11 +11,10 @@ fi
 
 if ! k3d cluster list | grep -q "^${cluster_name}\\b"; then
   echo "Creating k3d cluster: ${cluster_name}"
+  # Note: No port mappings - DevSpace handles all port forwarding
   k3d cluster create "${cluster_name}" \
     --agents 2 \
     --servers 1 \
-    -p "5173:5173@loadbalancer" \
-    -p "8000:8000@loadbalancer" \
     --registry-create "${cluster_name}-registry:5000"
 fi
 
@@ -46,5 +45,4 @@ fi
 kubectl create namespace "${namespace}" >/dev/null 2>&1 || true
 
 echo "Cluster ${cluster_name} is ready"
-echo "  Frontend: http://localhost:5173"
-echo "  Backend:  http://localhost:8000"
+echo "  Run 'devspace dev' to start services with port forwarding"
