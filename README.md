@@ -157,6 +157,7 @@ See [.claude-memory/SYMLINK-DECISION.md](.claude-memory/SYMLINK-DECISION.md) for
 
 ## Documentation
 
+- **[SKILLS-AGENTS.md](SKILLS-AGENTS.md)** - Complete skills and agents reference
 - **[.claude-memory/README.md](.claude-memory/README.md)** - Complete memory system guide
 - **[.claude-memory/SYMLINK-DECISION.md](.claude-memory/SYMLINK-DECISION.md)** - Symlink implementation approach
 - **[.claude-memory/SKILL-FORMAT-SPEC.md](.claude-memory/SKILL-FORMAT-SPEC.md)** - How to write skills
@@ -201,6 +202,59 @@ Memory files use **union merge strategy** to automatically combine changes from 
 **Benefit**: No manual conflict resolution needed for append-only content!
 
 See [.claude-memory/README.md#git-workflow--merge-behavior](.claude-memory/README.md#git-workflow--merge-behavior) for details.
+
+---
+
+---
+
+## Application Templates
+
+This workspace includes reference implementations for full-stack development:
+
+### Templates
+
+| Template | Description |
+|----------|-------------|
+| [fastapi-template](./fastapi-template) | Python FastAPI backend with PostgreSQL, Alembic, RBAC |
+| [react-template](./react-template) | React frontend with TypeScript, TanStack Query, shadcn/ui |
+
+### Deployment Options
+
+**Option A: Independent Development**
+
+Each template has its own `devspace.yaml` for standalone development:
+
+```bash
+# Backend only
+cd fastapi-template && devspace dev
+
+# Frontend only (with MSW mocks)
+cd react-template && devspace dev
+```
+
+**Option B: Full-Stack Development**
+
+Use the workspace-level `devspace.yaml` for integrated development:
+
+```bash
+# From workspace root
+devspace dev
+
+# Starts both services:
+# - Backend: http://localhost:8000
+# - Frontend: http://localhost:5173
+```
+
+### DevSpace Commands
+
+| Command | Description |
+|---------|-------------|
+| `devspace dev` | Start full-stack development |
+| `devspace run backend-only` | Start only backend |
+| `devspace run frontend-only` | Start only frontend |
+| `devspace run build-prod` | Build production images |
+| `devspace run alembic-upgrade` | Run database migrations |
+| `devspace run k3d-down` | Delete local cluster |
 
 ---
 

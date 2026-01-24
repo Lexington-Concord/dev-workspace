@@ -3,56 +3,54 @@
 ## TL;DR: Review a Submodule in 5 Steps
 
 ```bash
-# 1. Check scope
-cd backend-template && git diff --stat HEAD
+# 1. Check scope (from workspace root - NO cd!)
+git -C /home/matthew/workspace/meta-work/fastapi-template diff --stat HEAD
 
 # 2. Run pre-checks (MUST ALL PASS)
-uv run ruff check .     # Zero violations
-uv run mypy .           # Zero errors
-uv run pytest           # 100% pass rate
+uv --directory /home/matthew/workspace/meta-work/fastapi-template run ruff check .
+uv --directory /home/matthew/workspace/meta-work/fastapi-template run mypy .
+uv --directory /home/matthew/workspace/meta-work/fastapi-template run pytest
 
 # 3. See changes
-git diff HEAD | less
+git -C /home/matthew/workspace/meta-work/fastapi-template diff HEAD | less
 
 # 4. Review by area
-git diff HEAD -- app/api/
-git diff HEAD -- app/services/
-git diff HEAD -- app/models/
+git -C /home/matthew/workspace/meta-work/fastapi-template diff HEAD -- app/api/
+git -C /home/matthew/workspace/meta-work/fastapi-template diff HEAD -- app/services/
+git -C /home/matthew/workspace/meta-work/fastapi-template diff HEAD -- app/models/
 
 # 5. Check config changes
-git diff HEAD -- Dockerfile pyproject.toml devspace.yaml
+git -C /home/matthew/workspace/meta-work/fastapi-template diff HEAD -- Dockerfile pyproject.toml devspace.yaml
 ```
 
 ## Key Commands
 
-### Status
+### Status (using git -C from workspace root)
 ```bash
-cd backend-template
-git status                  # What changed?
-git diff --stat HEAD        # How much?
-git log --oneline -5        # What commits?
+git -C /home/matthew/workspace/meta-work/fastapi-template status
+git -C /home/matthew/workspace/meta-work/fastapi-template diff --stat HEAD
+git -C /home/matthew/workspace/meta-work/fastapi-template log --oneline -5
 ```
 
 ### See All Code Changes
 ```bash
-git diff HEAD                           # All changes
-git diff HEAD -- app/api/               # Just API changes
-git diff HEAD -- app/api/orders.py      # Specific file
-git show HEAD:path/to/file.py           # See old version
+git -C /home/matthew/workspace/meta-work/fastapi-template diff HEAD
+git -C /home/matthew/workspace/meta-work/fastapi-template diff HEAD -- app/api/
+git -C /home/matthew/workspace/meta-work/fastapi-template diff HEAD -- app/api/orders.py
+git -C /home/matthew/workspace/meta-work/fastapi-template show HEAD:path/to/file.py
 ```
 
 ### See New Files
 ```bash
-git ls-files --others --exclude-standard
+git -C /home/matthew/workspace/meta-work/fastapi-template ls-files --others --exclude-standard
 ```
 
-### Pre-Review Checks
+### Pre-Review Checks (using uv --directory)
 ```bash
-uv run ruff check .         # Linting
-uv run mypy .               # Type checking
-uv run pytest               # Tests
-uv run pytest -v            # Verbose test output
-uv run pytest --tb=short    # Short error output
+uv --directory /home/matthew/workspace/meta-work/fastapi-template run ruff check .
+uv --directory /home/matthew/workspace/meta-work/fastapi-template run mypy .
+uv --directory /home/matthew/workspace/meta-work/fastapi-template run pytest
+uv --directory /home/matthew/workspace/meta-work/fastapi-template run pytest -v
 ```
 
 ## Severity Levels
@@ -128,7 +126,7 @@ uv run pytest --tb=short    # Short error output
 ## 🚨 Critical Issues
 
 #### [Title]
-- File: `path/to/file.py:123`
+- File: `fastapi-template/path/to/file.py:123`
 - Problem: [What]
 - Impact: [Why it matters]
 - Fix: [How]
@@ -136,9 +134,8 @@ uv run pytest --tb=short    # Short error output
 ## ⚠️ Major Concerns
 
 #### [Title]
-- File: `path/to/file.py:456`
+- File: `fastapi-template/path/to/file.py:456`
 - Problem: [What]
-- Impact: [Why it matters]
 - Fix: [How]
 
 ## Status
@@ -152,13 +149,13 @@ uv run pytest --tb=short    # Short error output
 
 | Issue | Check |
 |-------|-------|
-| Running root in Docker | `git diff -- Dockerfile` |
-| Hardcoded secrets | `grep -r "password\|secret\|key" app/` |
-| Missing error handling | `git diff -- app/api/` check for try/except |
-| Type errors | `uv run mypy .` must pass |
-| Linting violations | `uv run ruff check .` must pass |
-| Test failures | `uv run pytest` must be 100% passing |
-| N+1 queries | Review `app/services/*.py` and `app/models/*.py` |
+| Running root in Docker | `git -C fastapi-template diff -- Dockerfile` |
+| Hardcoded secrets | Look for password/secret/key in diffs |
+| Missing error handling | Check app/api/ for try/except |
+| Type errors | `mypy` must pass |
+| Linting violations | `ruff check` must pass |
+| Test failures | `pytest` must be 100% passing |
+| N+1 queries | Review services and models |
 | Unvalidated input | Check request models have validators |
 
 ## Exit Criteria ✅
@@ -166,36 +163,16 @@ uv run pytest --tb=short    # Short error output
 Code is ready when:
 
 ```
-✅ uv run ruff check .        → PASS (0 violations)
-✅ uv run mypy .              → PASS (0 errors)
-✅ uv run pytest              → PASS (100%)
-✅ All CRITICAL issues        → FIXED
-✅ All MAJOR issues           → ADDRESSED or APPROVED
-✅ New tests added            → Present and passing
-✅ Patterns match existing     → Code
-✅ No regressions             → All old tests still pass
-```
-
-## Shortcuts
-
-From parent repo to check submodule:
-```bash
-git -C backend-template diff HEAD --stat       # See changes
-git -C backend-template status                 # See status
-git -C backend-template diff HEAD | head -100  # See first part of diff
-```
-
-Inside submodule:
-```bash
-cd backend-template
-git diff HEAD           # See all changes
-git status -s           # Quick summary
-git log --oneline -5    # See commits
+✅ ruff check .         → PASS (0 violations)
+✅ mypy .               → PASS (0 errors)
+✅ pytest               → PASS (100%)
+✅ CRITICAL issues      → FIXED
+✅ MAJOR issues         → ADDRESSED or APPROVED
+✅ New tests added      → Present and passing
+✅ Patterns match       → Existing code
+✅ No regressions       → All old tests pass
 ```
 
 ## Need Help?
 
-See detailed guides:
-- Full workflow: [REVIEW-SUBMODULE-WORKFLOW.md](REVIEW-SUBMODULE-WORKFLOW.md)
-- Troubleshooting: [SUBMODULE-REVIEW-GUIDE.md](SUBMODULE-REVIEW-GUIDE.md)
-- Helper scripts: [review-commands.sh](review-commands.sh)
+See detailed guide: [SUBMODULE-REVIEW.md](SUBMODULE-REVIEW.md)

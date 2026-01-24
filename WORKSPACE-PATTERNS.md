@@ -4,6 +4,99 @@ Generic patterns for organizing multi-repository workspaces for microservice dev
 
 ---
 
+# Multi-Service Command Patterns
+
+**CRITICAL: Run commands without `cd`. Use tool-specific directory flags instead.**
+
+## Why This Matters
+
+- Agents lose working directory context between commands
+- Chained `cd` commands cause confusion and errors in unattended execution
+- Tool flags maintain consistent working directory throughout sessions
+
+## Service Paths
+
+| Service | Path |
+|---------|------|
+| **Workspace root** | `/home/matthew/workspace/meta-work` |
+| **Backend (FastAPI)** | `/home/matthew/workspace/meta-work/fastapi-template` |
+| **Frontend (React)** | `/home/matthew/workspace/meta-work/react-template` |
+
+## Command Patterns
+
+### Python/UV Commands (Backend)
+
+```bash
+# ✅ CORRECT - Uses --directory flag (comes BEFORE subcommand)
+uv --directory /home/matthew/workspace/meta-work/fastapi-template run pytest
+uv --directory /home/matthew/workspace/meta-work/fastapi-template run pytest tests/unit -v
+uv --directory /home/matthew/workspace/meta-work/fastapi-template run ruff check .
+uv --directory /home/matthew/workspace/meta-work/fastapi-template run ruff format .
+uv --directory /home/matthew/workspace/meta-work/fastapi-template run mypy .
+
+# ❌ WRONG - Loses working directory context
+cd /home/matthew/workspace/meta-work/fastapi-template && pytest
+cd fastapi-template && uv run ruff check .
+```
+
+### NPM/Node Commands (Frontend)
+
+```bash
+# ✅ CORRECT - Uses --prefix flag
+npm --prefix /home/matthew/workspace/meta-work/react-template run dev
+npm --prefix /home/matthew/workspace/meta-work/react-template run test
+npm --prefix /home/matthew/workspace/meta-work/react-template run build
+npm --prefix /home/matthew/workspace/meta-work/react-template run lint
+
+# ❌ WRONG - Loses working directory context
+cd /home/matthew/workspace/meta-work/react-template && npm run test
+cd react-template && npm run build
+```
+
+### Git Operations
+
+```bash
+# ✅ CORRECT - Uses -C flag
+git -C /home/matthew/workspace/meta-work/fastapi-template status
+git -C /home/matthew/workspace/meta-work/fastapi-template diff
+git -C /home/matthew/workspace/meta-work/fastapi-template log --oneline -5
+git -C /home/matthew/workspace/meta-work/react-template status
+
+# ❌ WRONG - Loses working directory context
+cd fastapi-template && git status
+cd /home/matthew/workspace/meta-work/react-template && git diff
+```
+
+### DevSpace (Full Stack Orchestration)
+
+```bash
+# DevSpace commands run from workspace root
+devspace dev                    # Starts both services
+devspace run backend-only       # Backend only
+devspace run frontend-only      # Frontend only
+devspace run alembic-upgrade    # Run migrations
+```
+
+## When `cd` is Acceptable
+
+Use `cd` only when:
+1. **User explicitly requests it**
+2. **Command doesn't support directory flags** (rare)
+3. **Multiple sequential commands in same directory:**
+   ```bash
+   cd /home/matthew/workspace/meta-work/fastapi-template && npm run check && npm run test
+   ```
+
+## Pre-Command Checklist
+
+Before running bash commands, verify:
+- [ ] Am I using absolute paths or tool-specific directory flags?
+- [ ] Is `cd` actually required? (Most tools support `-C`, `--directory`, or `--prefix`)
+- [ ] If `cd` is needed, am I using the full absolute path?
+- [ ] Am I avoiding relative paths like `../` or `./`?
+
+---
+
 # Multi-Repository Workspace Layout
 
 ## Pattern: Pristine Reference Copy

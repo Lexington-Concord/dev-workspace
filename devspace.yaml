@@ -183,7 +183,7 @@ deployments:
             image: ${runtime.images.backend.image}:${runtime.images.backend.tag}
             imagePullPolicy: IfNotPresent
             ports:
-              - containerPort: "8000"
+              - containerPort: 8000
             env:
               - name: APP_NAME
                 value: fastapi_template
@@ -215,13 +215,13 @@ deployments:
             readinessProbe:
               httpGet:
                 path: /health
-                port: "8000"
+                port: 8000
               initialDelaySeconds: 5
               periodSeconds: 10
             livenessProbe:
               httpGet:
                 path: /health
-                port: "8000"
+                port: 8000
               initialDelaySeconds: 10
               periodSeconds: 20
             resources:
@@ -260,7 +260,7 @@ deployments:
             image: ${runtime.images.frontend.image}:${runtime.images.frontend.tag}
             imagePullPolicy: IfNotPresent
             ports:
-              - containerPort: "5173"
+              - containerPort: 5173
             env:
               - name: NODE_ENV
                 value: development
@@ -271,13 +271,13 @@ deployments:
             readinessProbe:
               httpGet:
                 path: /
-                port: "5173"
+                port: 5173
               initialDelaySeconds: 10
               periodSeconds: 10
             livenessProbe:
               httpGet:
                 path: /
-                port: "5173"
+                port: 5173
               initialDelaySeconds: 15
               periodSeconds: 20
             resources:
