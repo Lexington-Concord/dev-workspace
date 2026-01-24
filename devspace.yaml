@@ -1,0 +1,303 @@
+version: v2beta1
+name: "meta-workspace"
+
+vars:
+  CLUSTER_NAME:
+    default: "meta-workspace"
+    source: env
+  NAMESPACE:
+    default: warren-enterprises-ltd
+    source: env
+  ENVIRONMENT:
+    default: dev
+    source: env
+  # Backend configuration
+  BACKEND_IMAGE:
+    default: "fastapi_template"
+    source: env
+  # Frontend configuration
+  FRONTEND_IMAGE:
+    default: "react_template"
+    source: env
+  IMAGE_TAG:
+    default: dev
+    source: env
+  # Database configuration
+  POSTGRES_DB:
+    default: app
+    source: env
+  POSTGRES_USER:
+    default: app
+    source: env
+  POSTGRES_PASSWORD:
+    default: app
+    source: env
+  LOG_LEVEL:
+    default: info
+    source: env
+
+images:
+  backend:
+    image: ${BACKEND_IMAGE}
+    tags:
+      - ${IMAGE_TAG}
+    dockerfile: ./fastapi-template/Dockerfile
+    context: ./fastapi-template
+    skipPush: true
+  frontend:
+    image: ${FRONTEND_IMAGE}
+    tags:
+      - ${IMAGE_TAG}
+    dockerfile: ./react-template/docker/Dockerfile
+    context: ./react-template
+    target: dev
+    skipPush: true
+
+pipelines:
+  deploy:
+    run: |-
+      bash scripts/k3d-up.sh
+      export KUBECONFIG="$(k3d kubeconfig write ${CLUSTER_NAME})"
+      kubectl config use-context "k3d-${CLUSTER_NAME}"
+      for _ in $(seq 1 30); do
+        if kubectl get namespaces >/dev/null 2>&1; then
+          break
+        fi
+        sleep 1
+      done
+      # Ensure namespace exists
+      kubectl create namespace "${NAMESPACE}" 2>/dev/null || true
+      # Generate DB credentials if needed (idempotent)
+      bash scripts/ensure-db-secret.sh
+      create_deployments --all
+  dev:
+    run: |-
+      bash scripts/k3d-up.sh
+      export KUBECONFIG="$(k3d kubeconfig write ${CLUSTER_NAME})"
+      kubectl config use-context "k3d-${CLUSTER_NAME}"
+      for _ in $(seq 1 30); do
+        if kubectl get namespaces >/dev/null 2>&1; then
+          break
+        fi
+        sleep 1
+      done
+      # Ensure namespace exists
+      kubectl create namespace "${NAMESPACE}" 2>/dev/null || true
+      # Generate DB credentials if needed (idempotent)
+      bash scripts/ensure-db-secret.sh
+      create_deployments --all
+      start_dev --all
+
+dev:
+  backend:
+    namespace: ${NAMESPACE}
+    imageSelector: ${runtime.images.backend.image}:${runtime.images.backend.tag}
+    ports:
+      - port: "8000"
+    sync:
+      - path: ./fastapi-template:/app
+        excludeFile: ./fastapi-template/.gitignore
+  frontend:
+    namespace: ${NAMESPACE}
+    imageSelector: ${runtime.images.frontend.image}:${runtime.images.frontend.tag}
+    ports:
+      - port: "5173"
+    sync:
+      - path: ./react-template/src:/app/src
+        excludeFile: ./react-template/.gitignore
+      - path: ./react-template/public:/app/public
+        excludeFile: ./react-template/.gitignore
+      - path: ./react-template/index.html:/app/index.html
+        file: true
+
+hooks: []
+
+commands:
+  backend-only:
+    description: "Start only the backend service"
+    command: bash
+    args:
+      - -c
+      - |
+        devspace dev --skip-build frontend
+  frontend-only:
+    description: "Start only the frontend service"
+    command: bash
+    args:
+      - -c
+      - |
+        devspace dev --skip-build backend
+  build-prod:
+    description: "Build production Docker images for both services"
+    command: bash
+    args:
+      - -c
+      - |
+        echo "Building backend production image..."
+        docker build -f fastapi-template/Dockerfile -t ${BACKEND_IMAGE}:prod fastapi-template/
+        echo "Building frontend production image..."
+        docker build -f react-template/docker/Dockerfile --target prod -t ${FRONTEND_IMAGE}:prod react-template/
+        echo "Production images built successfully"
+  alembic-upgrade:
+    description: "Run Alembic migrations in the backend"
+    command: bash
+    args:
+      - -c
+      - |
+        devspace enter \
+          --container api \
+          --namespace "${NAMESPACE}" \
+          --label-selector "app.kubernetes.io/name=devspace-app" \
+          -- sh -lc 'uv run alembic upgrade head'
+  k3d-down:
+    description: "Delete the local k3d cluster"
+    command: bash
+    args:
+      - -c
+      - |
+        bash scripts/k3d-down.sh
+
+# Deployment definitions
+
+deployments:
+  # Database (required by backend)
+  # Note: postgres-secret is created dynamically by scripts/ensure-db-secret.sh
+  postgres:
+    namespace: ${NAMESPACE}
+    kubectl:
+      manifests:
+        - fastapi-template/k8s/postgres-service.yaml
+        - fastapi-template/k8s/postgres-statefulset.yaml
+
+  # Backend API service
+  backend:
+    namespace: ${NAMESPACE}
+    helm:
+      chart:
+        name: component-chart
+        version: "0.9.1"
+        repo: https://charts.devspace.sh
+      values:
+        containers:
+          - name: api
+            image: ${runtime.images.backend.image}:${runtime.images.backend.tag}
+            imagePullPolicy: IfNotPresent
+            ports:
+              - containerPort: "8000"
+            env:
+              - name: APP_NAME
+                value: fastapi_template
+              - name: ENVIRONMENT
+                value: ${ENVIRONMENT}
+              - name: LOG_LEVEL
+                value: ${LOG_LEVEL}
+              - name: SQLALCHEMY_ECHO
+                value: "false"
+              - name: ENABLE_METRICS
+                value: "true"
+              - name: DATABASE_URL
+                value: postgresql+asyncpg://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres.${NAMESPACE}.svc.cluster.local:5432/$(POSTGRES_DB)
+              - name: POSTGRES_USER
+                valueFrom:
+                  secretKeyRef:
+                    name: postgres-secret
+                    key: POSTGRES_USER
+              - name: POSTGRES_PASSWORD
+                valueFrom:
+                  secretKeyRef:
+                    name: postgres-secret
+                    key: POSTGRES_PASSWORD
+              - name: POSTGRES_DB
+                valueFrom:
+                  secretKeyRef:
+                    name: postgres-secret
+                    key: POSTGRES_DB
+            readinessProbe:
+              httpGet:
+                path: /health
+                port: "8000"
+              initialDelaySeconds: 5
+              periodSeconds: 10
+            livenessProbe:
+              httpGet:
+                path: /health
+                port: "8000"
+              initialDelaySeconds: 10
+              periodSeconds: 20
+            resources:
+              requests:
+                cpu: "100m"
+                memory: "128Mi"
+              limits:
+                cpu: "500m"
+                memory: "512Mi"
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 1000
+              runAsGroup: 1000
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: false  # Python needs __pycache__ writes
+              capabilities:
+                drop:
+                  - ALL
+        service:
+          name: fastapi-template
+          ports:
+            - port: 80
+              targetPort: 8000
+
+  # Frontend UI service
+  frontend:
+    namespace: ${NAMESPACE}
+    helm:
+      chart:
+        name: component-chart
+        version: "0.9.1"
+        repo: https://charts.devspace.sh
+      values:
+        containers:
+          - name: ui
+            image: ${runtime.images.frontend.image}:${runtime.images.frontend.tag}
+            imagePullPolicy: IfNotPresent
+            ports:
+              - containerPort: "5173"
+            env:
+              - name: NODE_ENV
+                value: development
+              - name: VITE_API_URL
+                value: http://fastapi-template.${NAMESPACE}.svc.cluster.local
+              - name: VITE_USE_MOCKS
+                value: "false"
+            readinessProbe:
+              httpGet:
+                path: /
+                port: "5173"
+              initialDelaySeconds: 10
+              periodSeconds: 10
+            livenessProbe:
+              httpGet:
+                path: /
+                port: "5173"
+              initialDelaySeconds: 15
+              periodSeconds: 20
+            resources:
+              requests:
+                cpu: "100m"
+                memory: "256Mi"
+              limits:
+                cpu: "500m"
+                memory: "512Mi"
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 1000
+              runAsGroup: 1000
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: false
+              capabilities:
+                drop:
+                  - ALL
+        service:
+          name: react-template
+          ports:
+            - port: 80
+              targetPort: 5173

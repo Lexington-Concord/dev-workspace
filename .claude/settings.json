@@ -1,4 +1,33 @@
 {
+  "permissions": {
+    "allow": [
+      "Bash(npx tsc:*)",
+      "Bash(npm run build:*)",
+      "Bash(./scripts/export-openapi.sh:*)",
+      "Bash(npm run generate:types:*)",
+      "Bash(npm run typecheck:*)",
+      "Bash(npm run lint:*)",
+      "Bash(npx eslint:*)",
+      "Bash(npx msw init:*)",
+      "Bash(npm test -- --run)",
+      "Bash(npx playwright:*)",
+      "Bash(npm run test:e2e:*)",
+      "Bash(npm ls:*)",
+      "Bash(npx madge:*)",
+      "Bash(git add:*)",
+      "Bash(git worktree add:*)",
+      "Bash(git merge:*)",
+      "Bash(git commit:*)",
+      "Bash(git branch:*)",
+      "Bash(./scripts/templatize.sh:*)",
+      "Bash(npm run test:unit:*)",
+      "Bash(npm run)",
+      "Bash(npm run test:*)",
+      "Bash(npm run test:coverage:*)",
+      "Bash(npm test:*)",
+      "Bash(git submodule:*)"
+    ]
+  },
   "enabledPlugins": {
     "ralph-loop@claude-plugins-official": true,
     "Notion@claude-plugins-official": true
