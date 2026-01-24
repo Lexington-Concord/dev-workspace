@@ -30,8 +30,8 @@
         "--label-selector", "app.kubernetes.io/component=postgres-mcp",
         "--container", "mcp",
         "--",
-        "postgres-mcp",
-        "--access-mode", "unrestricted"
+        "sh", "-c",
+        "export DATABASE_URI=\"postgresql://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres.warren-enterprises-ltd.svc.cluster.local:5432/$POSTGRES_DB\" && exec postgres-mcp --access-mode unrestricted"
       ],
       "env": {}
     }
