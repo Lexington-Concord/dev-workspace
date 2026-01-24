@@ -35,6 +35,10 @@ vars:
   LOG_LEVEL:
     default: info
     source: env
+  # MCP Server configuration
+  ENABLE_POSTGRES_MCP:
+    default: "true"
+    source: env
 
 images:
   backend:
@@ -110,7 +114,46 @@ dev:
       - path: ./react-template/index.html:/app/index.html
         file: true
 
-hooks: []
+hooks:
+  # Postgres MCP Server auto-start
+  - events: ["after:deploy:postgres"]
+    name: "postgres-mcp-start"
+    command: bash
+    args:
+      - -c
+      - |
+        if [ "${ENABLE_POSTGRES_MCP:-true}" = "true" ]; then
+          echo "Starting postgres-mcp..."
+          # Stop existing container if running
+          docker stop postgres-mcp 2>/dev/null || true
+          docker rm postgres-mcp 2>/dev/null || true
+          # Kill existing port-forward if running
+          pkill -f "kubectl port-forward.*svc/postgres.*5433" || true
+          # Port-forward postgres to local port 5433
+          kubectl port-forward -n ${NAMESPACE} svc/postgres 5433:5432 &
+          PF_PID=$!
+          sleep 2
+          # Start postgres-mcp container
+          docker run -d --name postgres-mcp \
+            --add-host=host.docker.internal:host-gateway \
+            -e DATABASE_URL="postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@host.docker.internal:5433/${POSTGRES_DB}" \
+            crystaldba/postgres-mcp:latest \
+            --access-mode unrestricted
+          echo "postgres-mcp started (port-forward PID: $PF_PID)"
+        else
+          echo "ENABLE_POSTGRES_MCP=false, skipping postgres-mcp"
+        fi
+  - events: ["before:purge"]
+    name: "postgres-mcp-stop"
+    command: bash
+    args:
+      - -c
+      - |
+        echo "Stopping postgres-mcp..."
+        docker stop postgres-mcp 2>/dev/null || true
+        docker rm postgres-mcp 2>/dev/null || true
+        pkill -f "kubectl port-forward.*svc/postgres.*5433" || true
+        echo "postgres-mcp stopped"
 
 commands:
   backend-only:

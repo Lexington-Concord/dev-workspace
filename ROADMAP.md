@@ -68,7 +68,7 @@ meta-work/
 | **FastAPI Backend** | Python 3.11+, SQLModel, Alembic, Prometheus, k8s | ✅ Complete |
 | **React Frontend** | React 18, TypeScript, Vite, TanStack Query, shadcn/ui | ✅ Complete |
 
-### Skills (18 total)
+### Skills (21 total)
 
 | Skill | Purpose | Status |
 |-------|---------|--------|
@@ -90,6 +90,9 @@ meta-work/
 | `/session-done` | End session with handoff generation | ✅ |
 | `/simplify` | Reduce code complexity post-implementation | ✅ |
 | `/verify` | End-to-end application verification | ✅ |
+| `/plan-sync` | Sync ROADMAP.md to GitHub Issues | ✅ |
+| `/db-schema` | Load live database schema via MCP | ✅ |
+| `/db-migrations` | Show Alembic migration status | ✅ |
 
 ### Agents (10 total)
 
@@ -119,19 +122,24 @@ meta-work/
 
 ## Roadmap Phases
 
-### Phase 1: Consolidation ← CURRENT
+### Phase 1: Consolidation ✅ COMPLETE
+
+**Implementation plan:** [jazzy-watching-moth](~/.claude/plans/jazzy-watching-moth/main.md)
 
 Document and stabilize what's built before adding new capabilities.
 
-- [ ] Update README with current workflows
-- [ ] Document all 18 skills in central reference
-- [ ] Document all 10 agents in central reference
-- [ ] Remove stale references (Notion plugin, old naming)
-- [ ] Ensure React template is equally documented
-  - [ ] Task 4: Documentation files (jazzy-watching-moth.md)
-  - [x] Task 5: Claude Code infrastructure (pure-petting-octopus.md) ✅
+- [x] Update README with current workflows
+- [x] Document all 18 skills in central reference (SKILLS-AGENTS.md)
+- [x] Document all 10 agents in central reference (SKILLS-AGENTS.md)
+- [x] Remove stale references (Notion plugin removed from project settings)
+- [x] Remove Notion from global ~/.claude/settings.json
+- [x] Ensure React template is equally documented
+  - [x] Task 4: Documentation files (AGENTS.md, CONFIGURATION-GUIDE.md, TESTING_GUIDE.md, INSTANCES.md)
+  - [x] Task 5: Claude Code infrastructure (pure-petting-octopus.md)
 
-### Phase 2: GitHub Integration MCP
+### Phase 2: GitHub Integration MCP ✅ COMPLETE
+
+**Implementation plan:** [warm-writing-bear](~/.claude/plans/warm-writing-bear/main.md)
 
 Enable automated progress tracking and issue management.
 
@@ -151,38 +159,67 @@ sync_roadmap_to_project()  // Parse ROADMAP.md → issues
 ```
 
 **Deliverables**:
-- [ ] TypeScript + MCP SDK setup
-- [ ] GitHub API integration
-- [ ] Issue/PR management tools
-- [ ] `/plan-sync` skill to sync roadmap with GitHub
+- [x] GitHub MCP server configured (using official [github/github-mcp-server](https://github.com/github/github-mcp-server))
+- [x] `/plan-sync` skill to sync roadmap with GitHub
+- [x] First sync execution (requires GitHub token setup)
 
-### Phase 3: Database Schema MCP
+### Phase 3: Database Schema MCP ✅ COMPLETE
+
+**Implementation plan:** [functional-herding-pumpkin](~/.claude/plans/functional-herding-pumpkin.md)
 
 Provide live database schema context to eliminate repeated explanations.
 
 **Why High Priority**: Most frequently needed context for backend work.
 
-```typescript
-// Resources
-/db/schema                  // Current schema (all tables, columns, relationships)
-/db/migrations/pending      // Pending Alembic migrations
-/db/migrations/history      // Applied migrations
+**Approach**: Use [Postgres MCP Pro](https://github.com/crystaldba/postgres-mcp) (crystaldba) + custom skills for Alembic awareness.
 
-// Tools
-get_table_schema(table_name)      // columns, constraints, indexes
-get_relationships(table_name)     // foreign keys, references
-check_migration_status()          // pending/applied migrations
-suggest_migration(changes)        // Alembic migration draft
+```typescript
+// MCP Tools (from postgres-mcp)
+list_schemas()                    // Enumerate all schemas
+list_objects(schema)              // Tables, views, sequences
+get_object_details(object)        // Columns, constraints, indexes
+execute_sql(query)                // Run SQL queries
+
+// Skills
+/db-schema                        // Load live schema context
+/db-migrations                    // Alembic migration status
 ```
 
 **Deliverables**:
-- [ ] Postgres connection from env vars
-- [ ] Schema introspection (tables, columns, types)
-- [ ] Foreign key relationship mapping
-- [ ] Alembic migration awareness
-- [ ] VSCode MCP configuration
+- [x] Postgres connection via DevSpace (auto-start postgres-mcp container)
+- [x] Schema introspection via `/db-schema` skill
+- [x] Foreign key relationship mapping (included in schema output)
+- [x] Alembic migration awareness via `/db-migrations` skill
+- [x] VSCode MCP configuration (`.vscode/mcp.json`)
 
-### Phase 4: FastAPI Service Monitor MCP
+### Phase 4: DevSpace MCP ← NEXT
+
+Provide Claude with direct access to the local Kubernetes development environment.
+
+**Why High Priority**: Foundation for all service-level operations. Claude can check pod status, tail logs, and manage the dev environment.
+
+```typescript
+// Resources
+/devspace/status              // All pods, deployments, services
+/devspace/services            // Running services with health
+/devspace/logs/{service}      // Recent logs per service
+
+// Tools
+devspace_status()             // Get full cluster status
+devspace_logs(service, lines) // Tail service logs
+devspace_run(command)         // Execute devspace commands
+kubectl_get(resource, ns)     // Direct k8s resource access
+port_forward_status()         // List active port-forwards
+```
+
+**Deliverables**:
+- [ ] DevSpace/kubectl integration via MCP
+- [ ] Pod and service status queries
+- [ ] Log tailing across services
+- [ ] Port-forward management
+- [ ] DevSpace command execution
+
+### Phase 5: FastAPI Service Monitor MCP
 
 Monitor running services, extract OpenAPI specs, tail logs.
 
@@ -204,7 +241,7 @@ tail_logs(service_name, lines, level)
 - [ ] Log tailing with level filtering
 - [ ] Health check integration
 
-### Phase 5: Local CI Runner MCP
+### Phase 6: Local CI Runner MCP
 
 Fast test/lint feedback without manual commands.
 
@@ -228,7 +265,7 @@ watch_tests(service_path)     // Continuous testing
 - [ ] Watch mode with debouncing
 - [ ] Coverage report parsing
 
-### Phase 6: Service Dependency Graph MCP
+### Phase 7: Service Dependency Graph MCP
 
 Map microservice dependencies for impact analysis.
 
@@ -250,7 +287,7 @@ validate_change_safety(service, change)
 - [ ] API contract comparison
 - [ ] Impact analysis tooling
 
-### Phase 7: Cross-Repo Tooling
+### Phase 8: Cross-Repo Tooling
 
 Skills for coordinating changes across multiple microservices.
 
@@ -258,7 +295,7 @@ Skills for coordinating changes across multiple microservices.
 - [ ] `/sync-templates` - Update .claude configs across repos
 - [ ] `/cross-repo-change` - Coordinate API contract changes with linked PRs
 
-### Phase 8: Federated Memory MCP
+### Phase 9: Federated Memory MCP
 
 Enable MCP servers to share learned knowledge across systems.
 
@@ -281,7 +318,7 @@ memory_summary()
 - [ ] Privacy controls (opt-in sharing, no PII)
 - [ ] Cross-system memory queries
 
-### Phase 9: Distribution Package
+### Phase 10: Distribution Package
 
 Make this system distributable to other developers.
 
@@ -293,7 +330,7 @@ Make this system distributable to other developers.
 - [ ] Installation script
 - [ ] VSCode workspace template
 
-### Phase 10: Secret Management MCP (Stretch)
+### Phase 11: Secret Management MCP (Stretch)
 
 Integrate with gopass for secure secret management.
 
@@ -345,7 +382,6 @@ rotate_secret(path)
 |-------|---------|-------|
 | `/sync-templates` | Update .claude configs across repos | Phase 7 |
 | `/cross-repo-change` | Coordinate changes across services | Phase 7 |
-| `/plan-sync` | Sync roadmap with GitHub issues | Phase 2 |
 
 ---
 

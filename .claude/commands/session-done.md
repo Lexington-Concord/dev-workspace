@@ -1,22 +1,24 @@
 ---
 description: Wrap up work session with handoff generation
-argument-hint: [--plan <path>]
+argument-hint: [--plan <path>] [--no-sync]
 ---
 
 # Session Done
 
-Wrap up work session by updating plan metadata and generating handoff document.
+Wrap up work session by updating plan metadata, generating handoff document, and syncing progress to GitHub.
 
 ## Usage
 
 ```bash
-/session-done                # Auto-detect plan from marker
+/session-done                # Auto-detect plan, sync to GitHub
+/session-done --no-sync      # Skip GitHub sync
 /session-done --plan <path>  # Specify plan explicitly
 ```
 
 ## Arguments
 
 - **--plan <path>**: Path to plan file (optional, auto-detects from plan marker)
+- **--no-sync**: Skip GitHub issue sync (default: sync enabled)
 
 ## What It Does
 
@@ -32,6 +34,12 @@ Wrap up work session by updating plan metadata and generating handoff document.
    - Changes made (git diff stats)
    - Progress metrics
    - Resumption prompt (copy-paste ready)
+
+3. **Syncs progress to GitHub** (unless `--no-sync`):
+   - Parses **active plan** for completed tasks
+   - Closes corresponding GitHub issues (labeled `plan:{plan_id}`)
+   - Reports sync status in output
+   - Only syncs if plan has `github_sync: true` in frontmatter
 
 ## Plan Marker System
 
@@ -71,11 +79,16 @@ Step 1: Updating session metadata...
 Step 2: Generating handoff document...
 ✓ Generated handoff: .handoffs/session-2026-01-19-0332.md
 
+Step 3: Syncing to GitHub...
+✓ Closed 2 issues (#5, #8)
+✓ No new issues to create
+
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 Session complete!
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 📄 Handoff document: .handoffs/session-2026-01-19-0332.md
+🔗 GitHub issues: https://github.com/owner/repo/issues?q=label:roadmap-sync
 
 Next session: Copy the resumption prompt from the handoff doc
 

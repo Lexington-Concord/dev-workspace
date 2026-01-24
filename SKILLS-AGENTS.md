@@ -4,7 +4,7 @@ Complete reference for all skills and specialized agents in the meta-work worksp
 
 ---
 
-## Skills (18 total)
+## Skills (21 total)
 
 ### Core Context
 
@@ -13,6 +13,13 @@ Complete reference for all skills and specialized agents in the meta-work worksp
 | `/domain-context` | Load all service context into conversation | [domain-context.md](.claude/commands/domain-context.md) |
 | `/recall <query>` | Search memory files for specific information | [recall.md](.claude/commands/recall.md) |
 | `/remember [category] [content]` | Capture learnings to memory files | [remember.md](.claude/commands/remember.md) |
+
+### Database (MCP-powered)
+
+| Skill | Purpose | Docs |
+|-------|---------|------|
+| `/db-schema` | Load live database schema via postgres-mcp | [db-schema.md](.claude/commands/db-schema.md) |
+| `/db-migrations` | Show Alembic migration status and history | [db-migrations.md](.claude/commands/db-migrations.md) |
 
 ### Code Review
 
@@ -40,6 +47,7 @@ Complete reference for all skills and specialized agents in the meta-work worksp
 |-------|---------|------|
 | `/init-microservice` | Bootstrap new service from template | [init-microservice.md](.claude/commands/init-microservice.md) |
 | `/feature-merge` | Merge completed parallel work | [feature-merge.md](.claude/commands/feature-merge.md) |
+| `/plan-sync` | Sync ROADMAP.md phases/tasks to GitHub Issues | [plan-sync.md](.claude/commands/plan-sync.md) |
 | `/simplify` | Reduce code complexity post-implementation | [simplify.md](.claude/commands/simplify.md) |
 | `/verify` | End-to-end application verification | [verify.md](.claude/commands/verify.md) |
 | `/session-done` | Wrap up work session with handoff generation | [session-done.md](.claude/commands/session-done.md) |
