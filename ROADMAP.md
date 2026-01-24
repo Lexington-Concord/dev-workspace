@@ -68,7 +68,7 @@ meta-work/
 | **FastAPI Backend** | Python 3.11+, SQLModel, Alembic, Prometheus, k8s | ✅ Complete |
 | **React Frontend** | React 18, TypeScript, Vite, TanStack Query, shadcn/ui | ✅ Complete |
 
-### Skills (21 total)
+### Skills (30 total)
 
 | Skill | Purpose | Status |
 |-------|---------|--------|
@@ -93,6 +93,15 @@ meta-work/
 | `/plan-sync` | Sync ROADMAP.md to GitHub Issues | ✅ |
 | `/db-schema` | Load live database schema via MCP | ✅ |
 | `/db-migrations` | Show Alembic migration status | ✅ |
+| `/devspace-status` | Cluster health: pods, services, deployments | ✅ |
+| `/devspace-logs` | Tail service logs | ✅ |
+| `/devspace-restart` | Restart a service pod | ✅ |
+| `/devspace-redeploy` | Rebuild and redeploy service | ✅ |
+| `/cluster-rebuild` | Full k3d cluster rebuild | ✅ |
+| `/devspace-exec` | Safe container diagnostics | ✅ |
+| `/alembic-upgrade` | Run pending database migrations | ✅ |
+| `/alembic-revision` | Generate new migration file | ✅ |
+| `/alembic-history` | Show migration history | ✅ |
 
 ### Agents (10 total)
 
@@ -192,32 +201,46 @@ execute_sql(query)                // Run SQL queries
 - [x] Alembic migration awareness via `/db-migrations` skill
 - [x] VSCode MCP configuration (`.vscode/mcp.json`)
 
-### Phase 4: DevSpace MCP ← NEXT
+### Phase 4: DevSpace MCP ✅ COMPLETE
+
+**Implementation plan:** [spicy-chasing-torvalds](~/.claude/plans/spicy-chasing-torvalds.md)
 
 Provide Claude with direct access to the local Kubernetes development environment.
 
-**Why High Priority**: Foundation for all service-level operations. Claude can check pod status, tail logs, and manage the dev environment.
+**Approach**: Shell-wrapper MCP server (`mcp-servers/devspace-mcp/`) wrapping DevSpace and kubectl CLI commands.
 
 ```typescript
-// Resources
-/devspace/status              // All pods, deployments, services
-/devspace/services            // Running services with health
-/devspace/logs/{service}      // Recent logs per service
+// Status & Logs
+devspace_status()              // Cluster overview: pods, deployments, services
+devspace_logs(service, lines)  // Tail service logs
+devspace_sync_status()         // DevSpace sync and port-forward status
+kubectl_get(resource, ns)      // Direct k8s resource queries
 
-// Tools
-devspace_status()             // Get full cluster status
-devspace_logs(service, lines) // Tail service logs
-devspace_run(command)         // Execute devspace commands
-kubectl_get(resource, ns)     // Direct k8s resource access
-port_forward_status()         // List active port-forwards
+// Operations
+devspace_restart(service)      // Restart service pod
+devspace_redeploy(service)     // Rebuild and redeploy
+cluster_rebuild(confirm)       // Full k3d cluster rebuild
+
+// Alembic Migrations
+alembic_upgrade()              // Run pending migrations
+alembic_revision(message)      // Generate new migration
+alembic_history()              // Show migration history
+alembic_current()              // Show current revision
+
+// Diagnostics
+container_exec(service, cmd)   // Safe container commands (allowlisted)
 ```
 
 **Deliverables**:
-- [ ] DevSpace/kubectl integration via MCP
-- [ ] Pod and service status queries
-- [ ] Log tailing across services
-- [ ] Port-forward management
-- [ ] DevSpace command execution
+- [x] DevSpace MCP server (`mcp-servers/devspace-mcp/`)
+- [x] Pod and service status queries (`devspace_status`)
+- [x] Log tailing across services (`devspace_logs`)
+- [x] Service restart/redeploy (`devspace_restart`, `devspace_redeploy`)
+- [x] Full cluster rebuild (`cluster_rebuild`)
+- [x] Alembic migration tools (upgrade, revision, history, current)
+- [x] Safe container diagnostics (`container_exec`)
+- [x] 9 new skills for all tools
+- [x] VSCode MCP configuration
 
 ### Phase 5: FastAPI Service Monitor MCP
 
@@ -356,7 +379,8 @@ rotate_secret(path)
 
 | Decision | Choice | Rationale |
 |----------|--------|-----------|
-| MCP Language | TypeScript | Industry standard, better MCP SDK |
+| MCP Language | TypeScript or Shell | TypeScript for complex logic, shell wrapper for CLI tools |
+| DevSpace MCP | Shell wrapper | Wraps devspace/kubectl CLI, simpler than full MCP SDK |
 | Memory Storage | Git + MCP hybrid | Git for explicit, MCP for semantic search |
 | Template Distribution | Symlink + local overrides | Centralized updates, per-service customization |
 | Progress Tracking | GitHub Issues | Code-level integration, replaces Notion |
@@ -398,5 +422,9 @@ rotate_secret(path)
 **Review code**: `/review-quick` | `/review-standard` | `/review-thorough`
 
 **Parallel development**: `/worktree-create feature-x` → `/worktree-task feature-x "implement Y"`
+
+**DevSpace cluster**: `/devspace-status` | `/devspace-logs backend` | `/devspace-restart backend`
+
+**Database migrations**: `/alembic-upgrade` | `/alembic-revision "add user table"` | `/alembic-history`
 
 **End session**: `/session-done`

@@ -4,7 +4,7 @@ Complete reference for all skills and specialized agents in the meta-work worksp
 
 ---
 
-## Skills (21 total)
+## Skills (30 total)
 
 ### Core Context
 
@@ -20,6 +20,25 @@ Complete reference for all skills and specialized agents in the meta-work worksp
 |-------|---------|------|
 | `/db-schema` | Load live database schema via postgres-mcp | [db-schema.md](.claude/commands/db-schema.md) |
 | `/db-migrations` | Show Alembic migration status and history | [db-migrations.md](.claude/commands/db-migrations.md) |
+
+### DevSpace & Kubernetes (MCP-powered)
+
+| Skill | Purpose | Docs |
+|-------|---------|------|
+| `/devspace-status` | Cluster health: pods, services, deployments | [devspace-status.md](.claude/commands/devspace-status.md) |
+| `/devspace-logs` | Tail service logs | [devspace-logs.md](.claude/commands/devspace-logs.md) |
+| `/devspace-restart` | Restart a service pod | [devspace-restart.md](.claude/commands/devspace-restart.md) |
+| `/devspace-redeploy` | Rebuild and redeploy service | [devspace-redeploy.md](.claude/commands/devspace-redeploy.md) |
+| `/cluster-rebuild` | Full k3d cluster rebuild | [cluster-rebuild.md](.claude/commands/cluster-rebuild.md) |
+| `/devspace-exec` | Safe container diagnostics | [devspace-exec.md](.claude/commands/devspace-exec.md) |
+
+### Alembic Migrations (MCP-powered)
+
+| Skill | Purpose | Docs |
+|-------|---------|------|
+| `/alembic-upgrade` | Run pending database migrations | [alembic-upgrade.md](.claude/commands/alembic-upgrade.md) |
+| `/alembic-revision` | Generate new migration file | [alembic-revision.md](.claude/commands/alembic-revision.md) |
+| `/alembic-history` | Show migration history | [alembic-history.md](.claude/commands/alembic-history.md) |
 
 ### Code Review
 

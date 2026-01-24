@@ -34,6 +34,16 @@
         "export DATABASE_URI=\"postgresql://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres.warren-enterprises-ltd.svc.cluster.local:5432/$POSTGRES_DB\" && exec postgres-mcp --access-mode unrestricted"
       ],
       "env": {}
+    },
+    "devspace": {
+      "command": "bash",
+      "args": [
+        "${workspaceFolder}/mcp-servers/devspace-mcp/server.sh"
+      ],
+      "env": {
+        "NAMESPACE": "warren-enterprises-ltd",
+        "CLUSTER_NAME": "meta-workspace"
+      }
     }
   }
 }
