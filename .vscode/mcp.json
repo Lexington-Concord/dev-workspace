@@ -23,14 +23,15 @@
       }
     },
     "postgres": {
-      "command": "docker",
+      "command": "devspace",
       "args": [
-        "exec",
-        "-i",
+        "enter",
+        "--namespace", "warren-enterprises-ltd",
+        "--label-selector", "app.kubernetes.io/component=postgres-mcp",
+        "--container", "mcp",
+        "--",
         "postgres-mcp",
-        "postgres-mcp",
-        "--access-mode",
-        "unrestricted"
+        "--access-mode", "unrestricted"
       ],
       "env": {}
     }

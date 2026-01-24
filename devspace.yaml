@@ -100,7 +100,15 @@ dev:
       - port: "8000"
     sync:
       - path: ./fastapi-template:/app
-        excludeFile: ./fastapi-template/.gitignore
+        excludePaths:
+          - .venv
+          - .python
+          - .git
+          - __pycache__
+          - "*.pyc"
+          - .ruff_cache
+          - .mypy_cache
+          - .pytest_cache
   frontend:
     namespace: ${NAMESPACE}
     imageSelector: ${runtime.images.frontend.image}:${runtime.images.frontend.tag}
@@ -108,52 +116,11 @@ dev:
       - port: "5173"
     sync:
       - path: ./react-template/src:/app/src
-        excludeFile: ./react-template/.gitignore
       - path: ./react-template/public:/app/public
-        excludeFile: ./react-template/.gitignore
       - path: ./react-template/index.html:/app/index.html
         file: true
 
-hooks:
-  # Postgres MCP Server auto-start
-  - events: ["after:deploy:postgres"]
-    name: "postgres-mcp-start"
-    command: bash
-    args:
-      - -c
-      - |
-        if [ "${ENABLE_POSTGRES_MCP:-true}" = "true" ]; then
-          echo "Starting postgres-mcp..."
-          # Stop existing container if running
-          docker stop postgres-mcp 2>/dev/null || true
-          docker rm postgres-mcp 2>/dev/null || true
-          # Kill existing port-forward if running
-          pkill -f "kubectl port-forward.*svc/postgres.*5433" || true
-          # Port-forward postgres to local port 5433
-          kubectl port-forward -n ${NAMESPACE} svc/postgres 5433:5432 &
-          PF_PID=$!
-          sleep 2
-          # Start postgres-mcp container
-          docker run -d --name postgres-mcp \
-            --add-host=host.docker.internal:host-gateway \
-            -e DATABASE_URL="postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@host.docker.internal:5433/${POSTGRES_DB}" \
-            crystaldba/postgres-mcp:latest \
-            --access-mode unrestricted
-          echo "postgres-mcp started (port-forward PID: $PF_PID)"
-        else
-          echo "ENABLE_POSTGRES_MCP=false, skipping postgres-mcp"
-        fi
-  - events: ["before:purge"]
-    name: "postgres-mcp-stop"
-    command: bash
-    args:
-      - -c
-      - |
-        echo "Stopping postgres-mcp..."
-        docker stop postgres-mcp 2>/dev/null || true
-        docker rm postgres-mcp 2>/dev/null || true
-        pkill -f "kubectl port-forward.*svc/postgres.*5433" || true
-        echo "postgres-mcp stopped"
+hooks: []
 
 commands:
   backend-only:
@@ -191,7 +158,7 @@ commands:
           --container api \
           --namespace "${NAMESPACE}" \
           --label-selector "app.kubernetes.io/name=devspace-app" \
-          -- sh -lc 'uv run alembic upgrade head'
+          -- sh -lc 'export DATABASE_URL="postgresql+asyncpg://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres.warren-enterprises-ltd.svc.cluster.local:5432/$POSTGRES_DB" && uv run alembic upgrade head'
   k3d-down:
     description: "Delete the local k3d cluster"
     command: bash
@@ -199,6 +166,13 @@ commands:
       - -c
       - |
         bash scripts/k3d-down.sh
+  postgres-mcp-logs:
+    description: "View postgres-mcp pod logs"
+    command: bash
+    args:
+      - -c
+      - |
+        devspace logs -l app.kubernetes.io/component=postgres-mcp --namespace ${NAMESPACE}
 
 # Deployment definitions
 
@@ -211,6 +185,45 @@ deployments:
       manifests:
         - fastapi-template/k8s/postgres-service.yaml
         - fastapi-template/k8s/postgres-statefulset.yaml
+
+  # Postgres MCP Server for Claude Code database introspection
+  postgres-mcp:
+    namespace: ${NAMESPACE}
+    helm:
+      chart:
+        name: component-chart
+        version: "0.9.1"
+        repo: https://charts.devspace.sh
+      values:
+        containers:
+          - name: mcp
+            image: crystaldba/postgres-mcp:latest
+            imagePullPolicy: IfNotPresent
+            # Command wrapper to construct DATABASE_URI from secret values at runtime
+            command: ["sh", "-c", "export DATABASE_URI=\"postgresql://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres.${NAMESPACE}.svc.cluster.local:5432/$POSTGRES_DB\" && exec postgres-mcp --access-mode unrestricted"]
+            env:
+              - name: POSTGRES_USER
+                valueFrom:
+                  secretKeyRef:
+                    name: postgres-secret
+                    key: POSTGRES_USER
+              - name: POSTGRES_PASSWORD
+                valueFrom:
+                  secretKeyRef:
+                    name: postgres-secret
+                    key: POSTGRES_PASSWORD
+              - name: POSTGRES_DB
+                valueFrom:
+                  secretKeyRef:
+                    name: postgres-secret
+                    key: POSTGRES_DB
+            resources:
+              requests:
+                cpu: "50m"
+                memory: "64Mi"
+              limits:
+                cpu: "200m"
+                memory: "256Mi"
 
   # Backend API service
   backend:
@@ -227,6 +240,8 @@ deployments:
             imagePullPolicy: IfNotPresent
             ports:
               - containerPort: 8000
+            # Command override to construct DATABASE_URL from secret values at runtime
+            command: ["sh", "-c", "export DATABASE_URL=\"postgresql+asyncpg://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres.warren-enterprises-ltd.svc.cluster.local:5432/$POSTGRES_DB\" && exec uv run uvicorn fastapi_template.main:app --host 0.0.0.0 --port 8000"]
             env:
               - name: APP_NAME
                 value: fastapi_template
@@ -238,8 +253,8 @@ deployments:
                 value: "false"
               - name: ENABLE_METRICS
                 value: "true"
-              - name: DATABASE_URL
-                value: postgresql+asyncpg://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres.${NAMESPACE}.svc.cluster.local:5432/$(POSTGRES_DB)
+              - name: NAMESPACE
+                value: ${NAMESPACE}
               - name: POSTGRES_USER
                 valueFrom:
                   secretKeyRef:
@@ -315,30 +330,23 @@ deployments:
               httpGet:
                 path: /
                 port: 5173
-              initialDelaySeconds: 10
+              initialDelaySeconds: 30
               periodSeconds: 10
             livenessProbe:
               httpGet:
                 path: /
                 port: 5173
-              initialDelaySeconds: 15
+              initialDelaySeconds: 60
               periodSeconds: 20
             resources:
               requests:
-                cpu: "100m"
-                memory: "256Mi"
-              limits:
-                cpu: "500m"
+                cpu: "200m"
                 memory: "512Mi"
-            securityContext:
-              runAsNonRoot: true
-              runAsUser: 1000
-              runAsGroup: 1000
-              allowPrivilegeEscalation: false
-              readOnlyRootFilesystem: false
-              capabilities:
-                drop:
-                  - ALL
+              limits:
+                cpu: "1000m"
+                memory: "1Gi"
+            # Note: No securityContext for dev stage - files owned by root in dev image
+            # Production stage has proper non-root user setup
         service:
           name: react-template
           ports:
