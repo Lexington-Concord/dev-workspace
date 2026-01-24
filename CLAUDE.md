@@ -518,7 +518,6 @@ If hooks become slow on large files, adjust timeout in settings.
 **End session:**
 ```bash
 /session-done          # Auto-detects plan from marker
-/session-done --sync   # Include Notion sync
 ```
 
 **Resume session:**
@@ -536,138 +535,102 @@ If hooks become slow on large files, adjust timeout in settings.
 - Troubleshooting
 - Best practices
 
+# Plan Lifecycle Management
+
+**Plans automatically update their status based on progress.**
+
+## Automatic Status Transitions
+
+| Trigger | Action |
+|---------|--------|
+| Progress reaches 100% | Plan marked `status: completed` |
+| Phase todos all complete | `current_phase` advances to next phase |
+| All sub-plans complete | Parent plan marked complete |
+| Phase completes | Code review auto-triggered |
+
+## How It Works
+
+**Lifecycle checks run automatically:**
+- On `/session-done` - after session metadata update
+- On todo completion - via `post_todo_complete.sh` hook
+
+**Completion detection:**
+- Plans with sub-plans: All sub-plans must have `status: completed`
+- Plans without sub-plans: All `- [ ]` checkboxes must be `- [x]` (100% progress)
+
+## Manual Lifecycle Commands
+
+```bash
+# Check plan status
+python ~/.claude/scripts/plan_lifecycle.py --check ~/.claude/plans/my-plan/main.md
+
+# Update lifecycle (completion, phase transitions)
+python ~/.claude/scripts/plan_lifecycle.py --update ~/.claude/plans/my-plan/main.md
+
+# Scan all plans for stale status
+python ~/.claude/scripts/plan_lifecycle.py --scan ~/.claude/plans/
+
+# Dry-run to preview changes
+python ~/.claude/scripts/plan_lifecycle.py --update --dry-run ~/.claude/plans/my-plan/main.md
+```
+
+## Phase Completion Workflow
+
+When a phase completes (100% progress):
+1. Review logged for completed phase (run `/review-quick`)
+2. `current_phase` advances to next phase
+
+## Documentation
+
+**Full documentation:** `~/.claude/commands/plan-lifecycle.md`
+
 # Plan Decomposition
 
 **Auto-decompose plans into hierarchical sub-plans.**
-
-Automatically split plans with "## Phase N:" sections into separate sub-plan files with proper frontmatter and Notion sync.
 
 ## Quick Reference
 
 ```bash
 /decompose-plan                    # Auto-detect from marker
 /decompose-plan --dry-run          # Preview without creating files
-/decompose-plan --sync             # Decompose and sync to Notion
 /decompose-plan --force            # Overwrite existing sub-plans
-/decompose-plan --category impl    # Force all to implementation/
 ```
 
 ## What It Does
 
-1. **Detects phases** - Finds "## Phase N:" sections in main.md
-2. **Creates sub-plan files** - One file per phase in category directories
-3. **Updates frontmatter** - Adds sub_plans array to main.md
-4. **Syncs to Notion** - Creates parent-child page relationships (optional)
+1. Detects phases ("## Phase N:", "### Phase Na:", "#### Phase Na-i:")
+2. Creates sub-plan files in category directories (implementation/, verification/, approaches/)
+3. Updates frontmatter with hierarchy metadata
 
 ## Category Assignment
 
-Phases auto-categorized by keywords:
-
-- **verification/** - test, testing, validation, verification
+- **verification/** - test, testing, validation
 - **approaches/** - approach, design, analysis, research
 - **implementation/** - implement, build, create, develop (default)
-
-## Directory Structure
-
-```
-~/.claude/plans/my-project/
-├── main.md                          # Root plan (plan_type: root)
-├── .backups/                        # Automatic backups
-├── .handoffs/                       # Session documents
-├── implementation/
-│   ├── phase-1-setup.md            # Sub-plan
-│   └── phase-2-core.md             # Sub-plan
-└── verification/
-    └── phase-3-testing.md          # Sub-plan
-```
-
-## Sub-Plan Frontmatter
-
-Each generated sub-plan includes:
-
-```yaml
----
-plan_root: my-project
-plan_type: sub_plan
-sub_plan_id: phase-1-setup
-sub_plan_category: implementation
-parent_path: ../../main.md
-status: not_started
-created: '2026-01-19T04:00:00+00:00'
-# Notion fields populated on first sync
-notion_page_id: null
-checksum: null
-sync_status: not_synced
----
-```
-
-## Notion Integration
-
-With `--sync` flag:
-- Main plan synced first (parent page)
-- Each sub-plan creates child page
-- Sub-plans added to Plans database
-- Navigation section auto-generated in main.md
-
-## Usage Examples
-
-**Basic decomposition:**
-```bash
-# Add marker
-📍 Working on: auth-system
-
-# Decompose
-/decompose-plan
-```
-
-**Dry run first:**
-```bash
-/decompose-plan --dry-run
-# Review output
-/decompose-plan  # Then run for real
-```
-
-**With Notion sync:**
-```bash
-/decompose-plan --sync
-```
 
 ## Documentation
 
 **Full documentation:** `~/.claude/commands/decompose-plan.md`
 
-**Covers:**
-- Section detection patterns
-- Category heuristics
-- File naming conventions
-- Frontmatter structure
-- Notion sync workflow
-- Error handling
-- Troubleshooting
+**Covers:** Section detection, category heuristics, file naming, frontmatter structure, troubleshooting
+
+# Planning Standards
+
+**For universal planning standards, guidelines, and best practices, see [~/.claude/docs/PLANNING_STANDARDS.md](file:///home/matthew/.claude/docs/PLANNING_STANDARDS.md)**
+
+Key topics covered:
+- Fresh-context execution principle
+- Required plan sections and structure
+- Plan creation workflow (when to use EnterPlanMode)
+- Validation criteria and scoring
+- Templates and examples
+- Best practices and common violations
 
 # Ralph Loop Plugin
 
 **Iterative development loop for autonomous task completion.**
 
-Ralph Loop implements the "Ralph Wiggum technique" - an iterative methodology where the same prompt is fed to Claude repeatedly until a task is complete. Each iteration, Claude sees its previous work in files and git history, enabling systematic refinement.
-
-## Installation
-
-The plugin is installed via:
-```
-/plugin install ralph-loop@claude-plugin-directory
-```
-
-Configuration in [.claude/settings.json](.claude/settings.json):
-```json
-{
-  "enabledPlugins": {
-    "ralph-loop@claude-plugins-official": true
-  }
-}
-```
-
-## Commands
+## Quick Reference
 
 | Command | Purpose |
 |---------|---------|
@@ -675,151 +638,33 @@ Configuration in [.claude/settings.json](.claude/settings.json):
 | `/cancel-ralph` | Stop an active loop |
 | `/ralph-loop:help` | Show detailed help |
 
-## How It Works
-
-```
-1. You run /ralph-loop with your task and completion promise
-2. Claude works on the task, modifying files
-3. Claude tries to exit
-4. Stop hook intercepts, feeds same prompt back
-5. Claude sees previous work in files/git
-6. Repeats until completion promise detected or max iterations
-```
-
-The "loop" comes from files persisting between iterations - Claude builds on its own previous work.
-
 ## Usage
 
 ```bash
-# Basic usage with completion promise
 /ralph-loop "Fix all failing tests. Output <promise>TESTS PASSING</promise> when done." --completion-promise "TESTS PASSING" --max-iterations 20
-
-# Refactoring task
-/ralph-loop "Refactor auth module to use dependency injection. Output <promise>REFACTOR COMPLETE</promise> when all tests pass." --completion-promise "REFACTOR COMPLETE" --max-iterations 15
 ```
 
-**Options:**
+**Key options:**
 - `--max-iterations <n>` - Safety limit (always set this)
 - `--completion-promise <text>` - Phrase that signals completion
 
-## Writing Good Ralph Prompts
+## When to Use
 
-### Include Clear Completion Criteria
+**Ralph Loop:** Iterative refinement, single-focus deep work, tasks with clear success criteria
 
-❌ Bad:
-```
-Fix the authentication bugs.
-```
+**Parallel Agents:** Multiple independent features, frontend + backend simultaneously
 
-✅ Good:
-```
-Fix authentication bugs in auth.py.
+## Documentation
 
-Completion criteria:
-- All auth tests passing
-- No ruff violations
-- No mypy errors
-- Output: <promise>AUTH FIXED</promise>
-```
+**Full documentation:** `~/.claude/docs/RALPH_LOOP.md`
 
-### Use Incremental Goals
-
-```
-Implement user dashboard:
-
-Phase 1: Create dashboard component skeleton
-Phase 2: Add data fetching hooks
-Phase 3: Implement chart visualizations
-Phase 4: Add tests (>80% coverage)
-
-Output <promise>DASHBOARD COMPLETE</promise> when all phases done.
-```
-
-### Build in Self-Correction
-
-```
-Implement feature X using TDD:
-
-1. Write failing tests first
-2. Implement minimal code to pass
-3. Run tests - if any fail, debug and fix
-4. Refactor if needed
-5. Repeat until all green
-6. Output: <promise>FEATURE COMPLETE</promise>
-```
-
-## Ralph Loop vs Parallel Agents
-
-| Aspect | Ralph Loop | Parallel Agents (`/feature-parallel`) |
-|--------|------------|---------------------------------------|
-| **Execution** | Single session, iterative | Multiple sessions, simultaneous |
-| **Best for** | Tasks needing refinement | Independent subtasks |
-| **Self-correction** | Built-in (sees previous work) | Requires integration testing |
-| **Resource usage** | One agent at a time | Multiple agents (up to 6) |
-| **State** | `.claude/.ralph-loop.local.md` | Separate worktrees |
-
-**Use Ralph Loop for:**
-- Iterative refinement ("fix until tests pass")
-- Tasks with clear success criteria
-- Single-focus deep work
-- Greenfield implementations
-
-**Use Parallel Agents for:**
-- Multiple independent features
-- Frontend + backend simultaneously
-- Large features with distinct parts
-
-## `/feature-parallel` Known Limitations
-
-**File conflicts**: If multiple agents modify the same file, merge conflicts will occur during integration. Assign distinct files to each agent when possible.
-
-**Commit behavior**: Agents may not commit if uncertain. Verify and complete commits after agent completion.
-
-**Integration testing mandatory**: Run full test suite after merging parallel work - agents work independently and can't detect cross-agent conflicts.
-
-**Bash scripts with Jinja2 syntax**: Scripts handling `{{ project_slug }}` require special handling:
-- Process files BEFORE renaming directories to avoid curly braces in paths
-- Use hex codes in sed patterns: `\x7B\x7B project_slug \x7D\x7D`
-- `((count++))` returns exit code 1 when count is 0 with `set -e` - use `((count++)) || true`
-
-**GitHub Actions files**: Exclude from Copier/Jinja2 processing - `${{ github.xxx }}` syntax conflicts with template variables.
-
-## Combining Ralph Loop with Parallel Development
-
-You can use both approaches together:
-
-```bash
-# Terminal 1: Ralph loop for iterative bug fixing
-/ralph-loop "Fix all type errors in API layer. Output <promise>TYPES CLEAN</promise> when mypy passes." --max-iterations 15
-
-# Terminal 2: Parallel feature work
-/feature-parallel "Add user notifications with email and in-app alerts"
-```
-
-Or use Ralph Loop after parallel work completes:
-
-```bash
-# After /feature-parallel completes and /feature-merge integrates:
-/ralph-loop "Fix any integration issues from merged features. Output <promise>INTEGRATION COMPLETE</promise> when all tests pass." --max-iterations 10
-```
-
-## When NOT to Use Ralph Loop
-
-- **Unclear requirements** - You'll waste iterations on wrong approaches
-- **Tasks requiring human judgment** - Loop can't make design decisions
-- **One-shot operations** - No benefit from iteration
-- **Production debugging** - Use targeted debugging instead
-
-## Safety Notes
-
-- **Always set `--max-iterations`** - Prevents infinite loops on impossible tasks
-- **Use `/cancel-ralph`** to stop early if needed
-- **Loop state stored in `.claude/.ralph-loop.local.md`** - Delete to manually reset
-
-## Learn More
-
-- Original technique: https://ghuntley.com/ralph/
-- Community orchestrator: https://github.com/mikeyobrien/ralph-orchestrator
+**Covers:**
+- How it works (iterative prompt feeding)
+- Writing good prompts with completion criteria
+- Ralph Loop vs Parallel Agents comparison
+- `/feature-parallel` known limitations
+- Combining both approaches
+- Safety notes
 
 ---
 

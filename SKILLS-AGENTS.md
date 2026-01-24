@@ -1,0 +1,137 @@
+# Skills & Agents Reference
+
+Complete reference for all skills and specialized agents in the meta-work workspace.
+
+---
+
+## Skills (18 total)
+
+### Core Context
+
+| Skill | Purpose | Docs |
+|-------|---------|------|
+| `/domain-context` | Load all service context into conversation | [domain-context.md](.claude/commands/domain-context.md) |
+| `/recall <query>` | Search memory files for specific information | [recall.md](.claude/commands/recall.md) |
+| `/remember [category] [content]` | Capture learnings to memory files | [remember.md](.claude/commands/remember.md) |
+
+### Code Review
+
+| Skill | Purpose | Docs |
+|-------|---------|------|
+| `/review-quick` | Quick review for small PRs (<5 files, <200 lines) | [review-quick.md](.claude/commands/review-quick.md) |
+| `/review-standard` | Standard review (5-20 files), selective agent delegation | [review-standard.md](.claude/commands/review-standard.md) |
+| `/review-thorough` | Comprehensive cross-repo review | [review-thorough.md](.claude/commands/review-thorough.md) |
+
+### Workflow
+
+| Skill | Purpose | Docs |
+|-------|---------|------|
+| `/worktree-create` | Create worktree for parallel development | [worktree-create.md](.claude/commands/worktree-create.md) |
+| `/worktree-list` | List active worktrees | [worktree-list.md](.claude/commands/worktree-list.md) |
+| `/worktree-remove` | Remove a worktree | [worktree-remove.md](.claude/commands/worktree-remove.md) |
+| `/worktree-status` | Check worktree status | [worktree-status.md](.claude/commands/worktree-status.md) |
+| `/worktree-task` | Run task in specific worktree | [worktree-task.md](.claude/commands/worktree-task.md) |
+| `/feature-parallel` | Execute feature plan with parallel agents | [feature-parallel.md](.claude/commands/feature-parallel.md) |
+| `/feature-status` | Check status of parallel feature work | [feature-status.md](.claude/commands/feature-status.md) |
+
+### Utility
+
+| Skill | Purpose | Docs |
+|-------|---------|------|
+| `/init-microservice` | Bootstrap new service from template | [init-microservice.md](.claude/commands/init-microservice.md) |
+| `/feature-merge` | Merge completed parallel work | [feature-merge.md](.claude/commands/feature-merge.md) |
+| `/simplify` | Reduce code complexity post-implementation | [simplify.md](.claude/commands/simplify.md) |
+| `/verify` | End-to-end application verification | [verify.md](.claude/commands/verify.md) |
+| `/session-done` | Wrap up work session with handoff generation | [session-done.md](.claude/commands/session-done.md) |
+
+---
+
+## Agents (10 total)
+
+Specialized review agents for code quality and architecture analysis.
+
+### Code Quality
+
+| Agent | Focus | Docs |
+|-------|-------|------|
+| **code-reviewer** | SOLID principles, DRY violations, naming, complexity | [code-reviewer.md](.claude/agents/code-reviewer.md) |
+| **code-simplifier** | Reduce complexity after implementation | [code-simplifier.md](.claude/agents/code-simplifier.md) |
+| **test-reviewer** | Test coverage, quality, AAA pattern | [test-reviewer.md](.claude/agents/test-reviewer.md) |
+
+### Testing
+
+| Agent | Focus | Docs |
+|-------|-------|------|
+| **test-generator** | Generate tests for coverage gaps | [test-generator.md](.claude/agents/test-generator.md) |
+| **integration-tester** | E2E testing and verification | [integration-tester.md](.claude/agents/integration-tester.md) |
+
+### Architecture
+
+| Agent | Focus | Docs |
+|-------|-------|------|
+| **architecture-reviewer** | Design patterns, coupling, cohesion | [architecture-reviewer.md](.claude/agents/architecture-reviewer.md) |
+| **api-contract-validator** | API contract validation and sync | [api-contract-validator.md](.claude/agents/api-contract-validator.md) |
+| **performance-reviewer** | N+1 queries, algorithms, caching | [performance-reviewer.md](.claude/agents/performance-reviewer.md) |
+
+### Deployment
+
+| Agent | Focus | Docs |
+|-------|-------|------|
+| **deployment-reviewer** | DevOps, Kubernetes, CI/CD | [deployment-reviewer.md](.claude/agents/deployment-reviewer.md) |
+| **verify-app** | End-to-end application verification | [verify-app.md](.claude/agents/verify-app.md) |
+
+---
+
+## Usage Patterns
+
+### Starting a Work Session
+
+```bash
+# Load all domain context
+/domain-context
+
+# Search for specific info
+/recall "pytest fixtures"
+/recall "database migration"
+```
+
+### Code Review Workflow
+
+```bash
+# Small PR (<5 files)
+/review-quick
+
+# Medium PR (5-20 files)
+/review-standard
+
+# Large or cross-repo changes
+/review-thorough
+```
+
+### Parallel Development
+
+```bash
+# Create isolated worktree
+/worktree-create feature-auth
+
+# Check all worktree status
+/worktree-status
+
+# Merge completed work
+/feature-merge
+```
+
+### Session Management
+
+```bash
+# End session with handoff document
+/session-done
+```
+
+---
+
+## See Also
+
+- [CLAUDE.md](CLAUDE.md) - Core configuration and coding standards
+- [ROADMAP.md](ROADMAP.md) - Project roadmap and phases
+- [.claude-memory/README.md](.claude-memory/README.md) - Memory system guide

@@ -1,24 +1,22 @@
 ---
 description: Wrap up work session with handoff generation
-argument-hint: [--plan <path>] [--sync]
+argument-hint: [--plan <path>]
 ---
 
 # Session Done
 
-Wrap up work session by updating plan metadata, generating handoff document, and optionally syncing to Notion.
+Wrap up work session by updating plan metadata and generating handoff document.
 
 ## Usage
 
 ```bash
 /session-done                # Auto-detect plan from marker
-/session-done --sync         # Include Notion sync
 /session-done --plan <path>  # Specify plan explicitly
 ```
 
 ## Arguments
 
 - **--plan <path>**: Path to plan file (optional, auto-detects from plan marker)
-- **--sync**: Sync progress to Notion (optional)
 
 ## What It Does
 
@@ -34,11 +32,6 @@ Wrap up work session by updating plan metadata, generating handoff document, and
    - Changes made (git diff stats)
    - Progress metrics
    - Resumption prompt (copy-paste ready)
-
-3. **Optionally syncs to Notion** (with `--sync`):
-   - Updates progress percentage
-   - Updates last session metadata
-   - Syncs todo completion status
 
 ## Plan Marker System
 
@@ -61,14 +54,8 @@ Supported formats:
 [Do work...]
 /session-done
 
-# End session with Notion sync
-/session-done --sync
-
 # Specify plan explicitly
 /session-done --plan ~/.claude/plans/my-project/main.md
-
-# Specify plan and sync
-/session-done --plan ~/.claude/plans/my-project/main.md --sync
 ```
 
 ## Output
@@ -83,9 +70,6 @@ Step 1: Updating session metadata...
 
 Step 2: Generating handoff document...
 ✓ Generated handoff: .handoffs/session-2026-01-19-0332.md
-
-Step 3: Syncing to Notion... (if --sync)
-✓ Synced to Notion
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 Session complete!
@@ -130,14 +114,8 @@ When this skill is invoked:
 # No arguments (auto-detect)
 ~/.claude/skills/session-done.sh
 
-# With sync
-~/.claude/skills/session-done.sh --sync
-
 # With explicit plan
 ~/.claude/skills/session-done.sh --plan ~/.claude/plans/my-project/main.md
-
-# Both
-~/.claude/skills/session-done.sh --plan ~/.claude/plans/my-project/main.md --sync
 ```
 
 ## Implementation Details
@@ -146,7 +124,6 @@ The script `~/.claude/skills/session-done.sh`:
 - Reads plan marker from `~/.claude/todos/*.json`
 - Calls `~/.claude/scripts/session_complete.py` to update metadata
 - Calls `~/.claude/scripts/generate_handoff.py` to create handoff doc
-- Optionally calls `~/.claude/scripts/sync_notion_plan.py` if `--sync` flag provided
 
 ## Documentation
 
@@ -154,6 +131,5 @@ Full documentation: `~/.claude/docs/SESSION_TRACKING.md`
 
 ## Related Skills
 
-- `/sync-notion` - Sync plan to Notion without ending session
 - `/remember` - Capture learnings to memory
 - `/recall` - Search memory files

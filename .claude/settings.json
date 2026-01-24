@@ -25,11 +25,11 @@
       "Bash(npm run test:*)",
       "Bash(npm run test:coverage:*)",
       "Bash(npm test:*)",
-      "Bash(git submodule:*)"
+      "Bash(git submodule:*)",
+      "Bash(devspace dev:*)"
     ]
   },
   "enabledPlugins": {
-    "ralph-loop@claude-plugins-official": true,
-    "Notion@claude-plugins-official": true
+    "ralph-loop@claude-plugins-official": true
   }
 }
