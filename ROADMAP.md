@@ -269,29 +269,36 @@ fastapi_health(service)          // Pod + HTTP health check
 - [x] `/fastapi-health` skill
 - [x] VSCode MCP configuration
 
-### Phase 6: Local CI Runner MCP
+### Phase 6: Local CI Runner ✅ COMPLETE
+
+**Implementation plan:** [unified-skipping-aurora](~/.claude/plans/unified-skipping-aurora.md)
 
 Fast test/lint feedback without manual commands.
 
-```typescript
-// Resources
-/ci/status        // Current test/lint status
-/ci/last-run      // Last test run results
-/ci/coverage      // Coverage reports
+**Approach**: CLI tool (`mcp-servers/ci-runner-mcp/ci-runner.sh`) with multi-template support. Pre-approved in settings.local.json.
 
-// Tools
-run_tests(service_path, test_path?)
-run_ruff(service_path)
-run_mypy(service_path)
-watch_tests(service_path)     // Continuous testing
+```bash
+# Usage
+./mcp-servers/ci-runner-mcp/ci-runner.sh <tool> <service_path> [options]
+
+# Tools (auto-detect Python/TypeScript from pyproject.toml/package.json)
+run_tests      # pytest or vitest with coverage
+run_lint       # ruff or biome (auto-fix by default)
+run_typecheck  # mypy or tsc
+ci_status      # Quick summary from cache
+coverage       # Gap analysis
 ```
 
 **Deliverables**:
-- [ ] Pytest execution with JSON output
-- [ ] Ruff integration (parallel-safe)
-- [ ] Mypy integration (sequential only)
-- [ ] Watch mode with debouncing
-- [ ] Coverage report parsing
+- [x] Test execution with coverage (pytest 90%, vitest 80%)
+- [x] Lint integration (ruff/biome, parallel-safe, auto-fix default)
+- [x] Type checking (mypy sequential, tsc parallel)
+- [x] Status caching and quick summary
+- [x] Coverage gap analysis
+- [x] CLI with pre-approved permissions (no MCP overhead)
+- [x] PostToolUse hook enhancement (blocking mode for unfixable issues)
+
+**Watch mode**: Deferred - not needed with PostToolUse hooks
 
 ### Phase 7: Service Dependency Graph MCP
 
@@ -377,6 +384,22 @@ rotate_secret(path)
 - [ ] Gopass CLI integration
 - [ ] Secure secret display (masked by default)
 - [ ] Integration with other MCPs (DB connection strings)
+
+### Phase 12: Workspace Cleanup & Organization
+
+Consolidate scripts, add proper version control, and clean up accumulated cruft.
+
+**Deliverables**:
+- [ ] Add all MCP servers and scripts to git (currently untracked)
+- [ ] Review and clean up `.claude/` directory structure
+- [ ] Remove unused/stale files (dead skills, orphan configs)
+- [ ] Standardize script naming and location conventions
+- [ ] Add proper shebang and executable permissions to all scripts
+- [ ] Create `.gitignore` entries for cache directories (`.cache/`, `__pycache__/`)
+- [ ] Document directory structure in README
+- [ ] Verify all hooks are functional and documented
+- [ ] Clean up `settings.local.json` permissions (remove stale entries)
+- [ ] Archive or remove completed plan files from `~/.claude/plans/`
 
 ---
 

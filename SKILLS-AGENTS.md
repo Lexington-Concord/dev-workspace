@@ -165,6 +165,41 @@ Specialized review agents for code quality and architecture analysis.
 
 ---
 
+## MCP Servers (4 total)
+
+MCP tools are accessible via the VSCode MCP panel.
+
+| Server | Tools | Description |
+|--------|-------|-------------|
+| **github** | 20+ | GitHub API (issues, PRs, repos) |
+| **postgres** | 5 | Database schema introspection |
+| **devspace** | 12 | Kubernetes cluster operations |
+| **openapi** | 19 | Auto-generated from FastAPI spec |
+
+---
+
+## CI Runner CLI
+
+CLI tool for test/lint/type-check operations. Pre-approved in settings.local.json.
+
+```bash
+./mcp-servers/ci-runner-mcp/ci-runner.sh <tool> <service_path> [options]
+```
+
+| Tool | Description | Parallel-Safe |
+|------|-------------|---------------|
+| `run_tests` | pytest (Python) / Vitest (TypeScript) | Yes |
+| `run_lint` | ruff (Python) / Biome (TypeScript) | Yes |
+| `run_typecheck` | mypy (Python) / tsc (TypeScript) | Python: **No** |
+| `ci_status` | Quick summary from cache | Yes |
+| `coverage_report` | Coverage gap analysis | Yes |
+
+**Supports**: fastapi-template (Python) and react-template (TypeScript)
+
+**Parallel warning**: Python mypy is NOT parallel-safe. Run serially or after parallel work completes.
+
+---
+
 ## See Also
 
 - [CLAUDE.md](CLAUDE.md) - Core configuration and coding standards

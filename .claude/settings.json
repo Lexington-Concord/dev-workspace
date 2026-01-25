@@ -28,7 +28,10 @@
       "Bash(git submodule:*)",
       "Bash(devspace dev:*)",
       "Bash(curl:*)",
-      "Bash(devspace enter:*)"
+      "Bash(devspace enter:*)",
+      "Bash(uv run pytest:*)",
+      "Bash(./mcp-servers/ci-runner-mcp/ci-runner.sh:*)",
+      "Bash(npm run lint:fix:*)"
     ]
   },
   "enabledPlugins": {

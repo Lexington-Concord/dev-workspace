@@ -1,3 +1,18 @@
 .devspace
 .claude/.archived/*
 specs
+
+# MCP server caches
+mcp-servers/*/.cache/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+coverage.json
+htmlcov/
+
+# Node
+node_modules/
+dist/
