@@ -192,10 +192,9 @@ Paste into new Claude session to resume with full context.
 ## Implementation
 
 The command orchestrates:
-- `~/.claude/scripts/session_complete.py` - Update session metadata
-- `~/.claude/scripts/generate_handoff.py` - Create handoff document
-- `~/.claude/scripts/sync_github_issue.py` - Sync to GitHub Issues (optional)
-- `~/.claude/scripts/sync_notion_plan.py` - Sync to Notion (optional)
+- `$HOME/.claude/scripts/session_complete.py` - Update session metadata
+- `$HOME/.claude/scripts/generate_handoff.py` - Create handoff document
+- `$HOME/.claude/scripts/sync_github_issue.py` - Sync to GitHub Issues (optional)
 
 ## Frontmatter Updates
 
