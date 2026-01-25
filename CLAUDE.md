@@ -103,22 +103,29 @@ When spawning parallel agents with `run_in_background: true`:
 - For lightweight operations (linting, quick checks): can spawn up to 6 agents
 - Adjust based on your machine capacity
 
-## Agent Shell Command Aliases
+## Agent File Operations
 
-**Problem:** User shell aliases (e.g., `alias cp='cp -i'`) cause interactive prompts that block agents.
+**Problem:** Background agents have limited Bash permissions and shell aliases (e.g., `cp -i`) block on prompts.
 
-**Solution:** When spawning agents that need file operations, instruct them to use full paths:
+**Rule: Agents MUST use Read/Write tools for file operations, NOT Bash.**
 
-| Instead of | Use |
-|------------|-----|
-| `cp` | `/bin/cp` |
-| `mv` | `/bin/mv` |
-| `rm` | `/bin/rm` |
+| Operation | Use This | NOT This |
+|-----------|----------|----------|
+| Copy file | `Read` source → `Write` destination | `Bash(cp ...)` |
+| Move file | `Read` → `Write` → `Bash(rm)` | `Bash(mv ...)` |
+| Create file | `Write` | `Bash(echo >)` |
+| Read file | `Read` | `Bash(cat)` |
 
-**In agent prompts, add:**
-> "Use `/bin/cp` instead of `cp` to bypass shell aliases."
+**Why:**
+- Read/Write tools are always permitted for agents
+- No shell alias conflicts
+- No permission prompts
+- Structured output, better error handling
 
-**Alternative:** Use Claude Code's native tools (Read/Write) instead of Bash for file operations when possible.
+**Fallback (if Bash required):** Use full paths (`/bin/cp`) to bypass aliases.
+
+**In agent prompts, include:**
+> "For file operations, use Read/Write tools instead of Bash. Do NOT use cp, mv, or cat commands."
 
 # Code Writing Process
 
