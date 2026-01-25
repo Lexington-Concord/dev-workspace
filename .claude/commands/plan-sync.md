@@ -1,9 +1,16 @@
 ---
-description: Sync plan tasks to GitHub Issues
+description: "[DEPRECATED] Sync plan tasks to GitHub Issues"
 argument-hint: [--plan <path>] [--dry-run]
 ---
 
-# Plan Sync
+# Plan Sync (Deprecated)
+
+> **DEPRECATED:** Use `/plan-to-issues` instead. This command creates individual issues per task, which creates noise. The new `/plan-to-issues` creates hierarchical issues (parent + phases) with task checklists.
+>
+> **New workflow:**
+> 1. `/plan-to-issues` - Convert plan to GitHub Issues
+> 2. `/start-issue #N` - Pull issue to start work
+> 3. `/session-done --issue #N` - Post summary to issue
 
 Synchronize plan tasks with GitHub Issues for progress tracking.
 

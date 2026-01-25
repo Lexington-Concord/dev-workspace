@@ -24,7 +24,9 @@
       "Bash(./scripts/templatize.sh:*)",
       "Bash(uv run sphinx-build:*)",
       "Bash(./mcp-servers/ci-runner-mcp/ci-runner.sh:*)",
-      "Bash(./mcp-servers/dependency-graph-mcp/dependency-graph.sh:*)"
+      "Bash(./mcp-servers/dependency-graph-mcp/dependency-graph.sh:*)",
+      "Bash(~/.claude/scripts/session_complete.py:*)",
+      "Bash(~/.claude/skills/debug-end.sh)"
     ],
     "deny": [
       "Edit(../**/alembic/versions/*.py)",

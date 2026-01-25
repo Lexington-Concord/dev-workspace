@@ -9,6 +9,13 @@ if kubectl get secret "$SECRET_NAME" -n "$NAMESPACE" &>/dev/null; then
   exit 0
 fi
 
+# Verify postgres-secret exists before attempting to read it
+if ! kubectl get secret postgres-secret -n "$NAMESPACE" &>/dev/null; then
+  echo "Error: postgres-secret not found in namespace $NAMESPACE"
+  echo "Run scripts/ensure-db-secret.sh first"
+  exit 1
+fi
+
 POSTGRES_USER=$(kubectl get secret postgres-secret -n "$NAMESPACE" -o jsonpath='{.data.POSTGRES_USER}' | base64 -d)
 POSTGRES_PASSWORD=$(kubectl get secret postgres-secret -n "$NAMESPACE" -o jsonpath='{.data.POSTGRES_PASSWORD}' | base64 -d)
 

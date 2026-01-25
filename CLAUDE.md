@@ -506,30 +506,86 @@ If hooks become slow on large files, adjust timeout in settings.
 
 **Lesson:** Agent completion ≠ task completion. Integration verification is mandatory.
 
+# GitHub-First Development Workflow
+
+**GitHub Issues are the source of truth for plans and progress tracking.**
+
+## Workflow Overview
+
+```
+1. Plan mode → design approach (local file)
+2. /plan-to-issues → create GitHub Issues
+3. /start-issue #N → pull work, set context
+4. Work on tasks
+5. /session-done --issue #N → post summary, update tasks
+```
+
+## New Skills
+
+| Skill | Purpose |
+|-------|---------|
+| `/plan-to-issues --project N` | Convert approved plan → GitHub Issues (one per phase) |
+| `/start-issue #N` | Pull issue, parse tasks, set session context |
+| `/start-issue #N --parallel` | Same, with parallel agent execution |
+| `/start-phase plan-name N` | Find phase by name, call start-issue |
+
+## Starting Work
+
+```bash
+# By issue number
+/start-issue 52
+
+# By plan and phase
+/start-phase user-auth 2
+
+# With parallel execution
+/start-issue 52 --parallel
+```
+
+## Ending Sessions
+
+```bash
+# Post summary to GitHub Issue
+/session-done --issue 52 --completed "Task 1,Task 2"
+```
+
+This posts a session summary comment, updates task checkboxes, and auto-closes if complete.
+
+## Legacy: Plan Markers (Deprecated)
+
+The old `📍 Working on: plan-name` marker system still works but is deprecated. Use `/start-issue` instead - GitHub Issue becomes your context automatically.
+
 # Session Tracking
 
 **Session tracking enables seamless work resumption across sessions.**
 
 ## Quick Reference
 
-**Start session:**
+**Start session (preferred):**
+```bash
+/start-issue 52          # Pull context from GitHub Issue
+```
+
+**Start session (legacy):**
 - Add plan marker: `📍 Working on: plan-name`
 
 **End session:**
 ```bash
-/session-done          # Auto-detects plan from marker
+/session-done --issue 52  # Post to GitHub + generate handoff
+/session-done             # Legacy: auto-detect from marker
 ```
 
 **Resume session:**
+- Run `/start-issue` with same issue number, OR
 - Copy resumption prompt from `.handoffs/session-YYYY-MM-DD-HHMM.md`
-- Paste into new Claude session
 
 ## Documentation
 
 **Full documentation:** `~/.claude/docs/SESSION_TRACKING.md`
 
 **Covers:**
-- Plan marker system
+- GitHub-first workflow (recommended)
+- Legacy plan marker system
 - Handoff document structure
 - Integration with TodoWrite, parallel agents, plan mode
 - Troubleshooting

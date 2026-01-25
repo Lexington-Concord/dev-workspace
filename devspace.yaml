@@ -76,6 +76,7 @@ pipelines:
       kubectl create namespace "${NAMESPACE}" 2>/dev/null || true
       # Generate DB credentials if needed (idempotent)
       bash scripts/ensure-db-secret.sh
+      bash scripts/ensure-kratos-secret.sh
       create_deployments --all
   dev:
     run: |-
@@ -92,6 +93,7 @@ pipelines:
       kubectl create namespace "${NAMESPACE}" 2>/dev/null || true
       # Generate DB credentials if needed (idempotent)
       bash scripts/ensure-db-secret.sh
+      bash scripts/ensure-kratos-secret.sh
       create_deployments --all
       start_dev --all
 
@@ -270,6 +272,172 @@ deployments:
                 cpu: "200m"
                 memory: "256Mi"
 
+  # Ory Kratos - Identity & session management
+  kratos:
+    namespace: ${NAMESPACE}
+    helm:
+      chart:
+        name: component-chart
+        version: "0.9.1"
+        repo: https://charts.devspace.sh
+      values:
+        initContainers:
+          - name: kratos-automigrate
+            image: oryd/kratos:v1.1
+            command: ["kratos", "migrate", "sql", "-e", "--yes"]
+            env:
+              - name: DSN
+                valueFrom:
+                  secretKeyRef:
+                    name: kratos-secret
+                    key: DSN
+
+        containers:
+          - name: kratos
+            image: oryd/kratos:v1.1
+            imagePullPolicy: IfNotPresent
+            command: ["kratos", "serve", "all", "--config", "/etc/config/kratos.yaml"]
+            ports:
+              - containerPort: 4433
+                name: public
+              - containerPort: 4434
+                name: admin
+            env:
+              - name: DSN
+                valueFrom:
+                  secretKeyRef:
+                    name: kratos-secret
+                    key: DSN
+              - name: SECRETS_COOKIE
+                valueFrom:
+                  secretKeyRef:
+                    name: kratos-secret
+                    key: SECRETS_COOKIE
+              - name: SECRETS_CIPHER
+                valueFrom:
+                  secretKeyRef:
+                    name: kratos-secret
+                    key: SECRETS_CIPHER
+            volumeMounts:
+              - name: kratos-config
+                mountPath: /etc/config/kratos.yaml
+                subPath: kratos.yaml
+              - name: identity-schema
+                mountPath: /etc/config/identity.schema.json
+                subPath: identity.schema.json
+            readinessProbe:
+              httpGet:
+                path: /health/ready
+                port: 4433
+              initialDelaySeconds: 5
+              periodSeconds: 10
+            livenessProbe:
+              httpGet:
+                path: /health/alive
+                port: 4433
+              initialDelaySeconds: 10
+              periodSeconds: 20
+            resources:
+              requests:
+                cpu: "100m"
+                memory: "128Mi"
+              limits:
+                cpu: "500m"
+                memory: "512Mi"
+
+        volumes:
+          - name: kratos-config
+            configMap:
+              name: kratos-config
+          - name: identity-schema
+            configMap:
+              name: kratos-identity-schema
+
+        service:
+          name: kratos-public
+          ports:
+            - port: 4433
+              containerPort: 4433
+              name: public
+            - port: 4434
+              containerPort: 4434
+              name: admin
+
+        ingress:
+          ingressClass: traefik
+          tls: ${ROOT_DOMAIN}-tls
+          rules:
+            - host: kratos.${ROOT_DOMAIN}
+              servicePort: 4433
+
+  # Ory Oathkeeper - API Gateway
+  oathkeeper:
+    namespace: ${NAMESPACE}
+    helm:
+      chart:
+        name: component-chart
+        version: "0.9.1"
+        repo: https://charts.devspace.sh
+      values:
+        containers:
+          - name: oathkeeper
+            image: oryd/oathkeeper:v0.40
+            imagePullPolicy: IfNotPresent
+            command: ["oathkeeper", "serve", "--config", "/etc/config/config.yaml"]
+            ports:
+              - containerPort: 4455
+                name: proxy
+              - containerPort: 4456
+                name: api
+            volumeMounts:
+              - name: oathkeeper-config
+                mountPath: /etc/config/config.yaml
+                subPath: config.yaml
+              - name: oathkeeper-rules
+                mountPath: /etc/config/access-rules.yaml
+                subPath: access-rules.yaml
+            readinessProbe:
+              httpGet:
+                path: /health/ready
+                port: 4456
+              initialDelaySeconds: 5
+              periodSeconds: 10
+            livenessProbe:
+              httpGet:
+                path: /health/alive
+                port: 4456
+              initialDelaySeconds: 10
+              periodSeconds: 20
+            resources:
+              requests:
+                cpu: "100m"
+                memory: "64Mi"
+              limits:
+                cpu: "500m"
+                memory: "256Mi"
+
+        volumes:
+          - name: oathkeeper-config
+            configMap:
+              name: oathkeeper-config
+          - name: oathkeeper-rules
+            configMap:
+              name: oathkeeper-rules
+
+        service:
+          name: oathkeeper
+          ports:
+            - port: 80
+              containerPort: 4455
+              name: proxy
+
+        ingress:
+          ingressClass: traefik
+          tls: ${ROOT_DOMAIN}-tls
+          rules:
+            - host: api.${ROOT_DOMAIN}
+              servicePort: 80
+
   # Backend API service
   backend:
     namespace: ${NAMESPACE}
@@ -348,12 +516,6 @@ deployments:
           ports:
             - port: 80
               containerPort: 8000
-        ingress:
-          ingressClass: traefik
-          tls: ${ROOT_DOMAIN}-tls
-          rules:
-            - host: api.${ROOT_DOMAIN}
-              servicePort: 80
 
   # Frontend UI service
   frontend:
@@ -377,6 +539,8 @@ deployments:
                 value: https://api.${ROOT_DOMAIN}
               - name: VITE_USE_MOCKS
                 value: "false"
+              - name: VITE_ORY_SDK_URL
+                value: https://kratos.${ROOT_DOMAIN}
             readinessProbe:
               httpGet:
                 path: /
