@@ -103,6 +103,23 @@ When spawning parallel agents with `run_in_background: true`:
 - For lightweight operations (linting, quick checks): can spawn up to 6 agents
 - Adjust based on your machine capacity
 
+## Agent Shell Command Aliases
+
+**Problem:** User shell aliases (e.g., `alias cp='cp -i'`) cause interactive prompts that block agents.
+
+**Solution:** When spawning agents that need file operations, instruct them to use full paths:
+
+| Instead of | Use |
+|------------|-----|
+| `cp` | `/bin/cp` |
+| `mv` | `/bin/mv` |
+| `rm` | `/bin/rm` |
+
+**In agent prompts, add:**
+> "Use `/bin/cp` instead of `cp` to bypass shell aliases."
+
+**Alternative:** Use Claude Code's native tools (Read/Write) instead of Bash for file operations when possible.
+
 # Code Writing Process
 
 **Goal: Write clean code that passes ruff/mypy FIRST TIME, every time.**
