@@ -32,7 +32,12 @@
       "Bash(uv run pytest:*)",
       "Bash(./mcp-servers/ci-runner-mcp/ci-runner.sh:*)",
       "Bash(npm run lint:fix:*)",
-      "Bash(./mcp-servers/dependency-graph-mcp/dependency-graph.sh:*)"
+      "Bash(./mcp-servers/dependency-graph-mcp/dependency-graph.sh:*)",
+      "Bash(git -C /home/matthew/workspace/meta-work/fastapi-template diff:*)",
+      "Bash(git -C /home/matthew/workspace/meta-work/react-template diff:*)"
+    ],
+    "additionalDirectories": [
+      "/home/matthew/workspace/meta-work/.debug"
     ]
   },
   "enabledPlugins": {
