@@ -52,6 +52,25 @@
         "devspace enter --silent --namespace warren-enterprises-ltd --label-selector app.kubernetes.io/component=openapi-mcp --container mcp -- awslabs.openapi-mcp-server --log-level ERROR 2>/dev/null"
       ],
       "env": {}
+    },
+    "memory": {
+      "command": "bash",
+      "args": [
+        "${workspaceFolder}/mcp-servers/memory-mcp/server.sh"
+      ],
+      "env": {
+        "MEMORY_DIR": "${workspaceFolder}/.claude/domain",
+        "CACHE_DIR": "${workspaceFolder}/mcp-servers/memory-mcp/.cache"
+      }
+    },
+    "gopass": {
+      "command": "bash",
+      "args": [
+        "${workspaceFolder}/mcp-servers/gopass-mcp/server.sh"
+      ],
+      "env": {
+        "CACHE_DIR": "${workspaceFolder}/mcp-servers/gopass-mcp/.cache"
+      }
     }
   }
 }

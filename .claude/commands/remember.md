@@ -71,7 +71,21 @@ Uses Edit tool to append entry to selected memory file:
 - Adds entry before "Last Updated" footer
 - Maintains file structure
 
-### 5. Confirm Success
+### 5. Update Memory Index (if MCP available)
+
+If the Memory MCP server is running, also call the `remember` MCP tool to update the SQLite index immediately:
+```json
+{
+  "category": "commands",
+  "key": "Parallel test execution",
+  "value": "uv run pytest -n auto for parallel tests",
+  "update_markdown": false  // Already updated above
+}
+```
+
+This ensures the new entry is immediately searchable via `/recall`.
+
+### 6. Confirm Success
 
 Shows what was saved and to which file.
 

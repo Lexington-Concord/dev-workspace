@@ -54,6 +54,14 @@ Search across all `.claude/domain/*.md` files for specific keywords or phrases.
 
 ## What It Does
 
+**If Memory MCP is running** (preferred):
+1. Uses the `recall` MCP tool for FTS5 full-text search
+2. Returns ranked results using BM25 scoring
+3. Supports advanced queries: phrases, prefix*, AND/OR/NOT
+4. Shows category, key, preview, and source file
+5. Limits to **top 10 matches** by relevance
+
+**Fallback (if MCP unavailable)**:
 1. Uses Grep tool to search all `.claude/domain/*.md` files
 2. Finds lines matching the search query (case-insensitive)
 3. Shows **3 lines before and after** each match for context
@@ -276,9 +284,20 @@ Cannot search empty directory.
 
 ## Implementation Note
 
-This is a **simple grep wrapper** - no semantic search, no AI-powered matching. Just fast, reliable keyword search.
+**Dual implementation**:
+- **Memory MCP**: SQLite + FTS5 full-text search with BM25 ranking (faster, ranked results)
+- **Grep fallback**: Simple keyword search when MCP unavailable
 
-**Phase 3+ Enhancement**: Could add semantic search using embeddings, but grep is fast and sufficient for most use cases.
+To check if MCP is available, look for the `recall` tool in the MCP tools list. If present, use it. Otherwise, fall back to grep-based search.
+
+**MCP Usage**:
+```json
+{
+  "query": "pytest",
+  "categories": ["commands", "architecture"],  // optional filter
+  "limit": 10
+}
+```
 
 ## Related Skills
 

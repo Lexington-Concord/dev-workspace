@@ -8,6 +8,9 @@ vars:
   NAMESPACE:
     default: warren-enterprises-ltd
     source: env
+  ROOT_DOMAIN:
+    default: mwarren.dev
+    source: env
   ENVIRONMENT:
     default: dev
     source: env
@@ -345,6 +348,12 @@ deployments:
           ports:
             - port: 80
               containerPort: 8000
+        ingress:
+          ingressClass: traefik
+          tls: ${ROOT_DOMAIN}-tls
+          rules:
+            - host: api.${ROOT_DOMAIN}
+              servicePort: 80
 
   # Frontend UI service
   frontend:
@@ -365,7 +374,7 @@ deployments:
               - name: NODE_ENV
                 value: development
               - name: VITE_API_URL
-                value: http://fastapi-template.${NAMESPACE}.svc.cluster.local
+                value: https://api.${ROOT_DOMAIN}
               - name: VITE_USE_MOCKS
                 value: "false"
             readinessProbe:
@@ -394,3 +403,9 @@ deployments:
           ports:
             - port: 80
               containerPort: 5173
+        ingress:
+          ingressClass: traefik
+          tls: ${ROOT_DOMAIN}-tls
+          rules:
+            - host: app.${ROOT_DOMAIN}
+              servicePort: 80

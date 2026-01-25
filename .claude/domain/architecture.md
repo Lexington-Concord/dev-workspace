@@ -7,10 +7,14 @@
 
 ## Project Overview
 
-**Name**: workspace-template
-**Purpose**: Centralized Claude Code configuration and templates for FastAPI microservices
+**Name**: meta-work (workspace-template)
+**Purpose**: Centralized Claude Code configuration and service templates (React + FastAPI)
 **Pattern**: Multi-repo workspace with shared configuration
 **Primary User**: Matthew (agentic-first development workflow)
+
+**Service Templates**:
+- **react-template** - React frontend (Vite, TypeScript, TanStack Query)
+- **fastapi-template** - Python backend (FastAPI, SQLAlchemy, Alembic)
 
 ---
 
@@ -37,7 +41,11 @@ None - this is a pure configuration repository.
 
 ### Downstream Consumers
 
-All microservices consume this configuration via:
+**Service Templates (submodules)**:
+- [react-template](./react-template.md) - React frontend, consumes OpenAPI spec
+- [fastapi-template](./fastapi-template.md) - FastAPI backend, exports OpenAPI spec
+
+**Future Services** consume configuration via:
 1. **Symlinks** (preferred) - `.claude/` directory symlinked from each service
 2. **Copies** (fallback) - `.claude/` copied and synced via `/sync-templates` skill
 
@@ -179,6 +187,43 @@ Build **4 custom MCP servers** in Phase 2 (TypeScript):
 
 ---
 
+### ADR-004: OpenAPI Contract Sharing (2026-01-25)
+
+**Status**: Accepted
+
+**Context**:
+- react-template consumes API from fastapi-template
+- Frontend needs type-safe API client
+- Manual type synchronization causes drift and bugs
+
+**Decision**:
+Use **OpenAPI spec as contract** between frontend and backend.
+
+**Implementation**:
+1. fastapi-template exports `specs/openapi.json` (auto-generated from FastAPI)
+2. react-template imports spec via `npm run generate:types`
+3. Generated types in `src/api/generated/types.ts` (never hand-edit)
+4. Type aliases in `src/api/types.ts` wrap generated types
+
+**Contract Flow**:
+```
+fastapi-template (backend)
+    ↓ exports
+specs/openapi.json
+    ↓ consumed by
+react-template → npm run generate:types → @/api/generated/types.ts
+```
+
+**Consequences**:
+- ✅ Positive: Type-safe API calls, compile-time contract validation
+- ✅ Positive: No manual type sync, single source of truth
+- ⚠️ Neutral: Requires regeneration after API changes
+- ❌ Negative: Build dependency between services
+
+**Related**: Service Dependency Graph MCP (Phase 3) will visualize these contracts.
+
+---
+
 ## Code Organization
 
 ### Directory Structure
@@ -218,7 +263,10 @@ workspace-template/
 ├── PYTHON-PATTERNS.md       # Python coding standards
 ├── WORKSPACE-PATTERNS.md    # Multi-repo patterns
 ├── ROADMAP.md               # Phase 1-9 implementation plan
-└── backend-template/        # Git submodule (FastAPI template)
+├── specs/
+│   └── openapi.json         # Shared OpenAPI spec (exported by backend)
+├── fastapi-template/        # Git submodule (Python backend)
+└── react-template/          # Git submodule (React frontend)
 ```
 
 ### Layer Responsibilities
@@ -241,9 +289,10 @@ workspace-template/
 - Templates (universal patterns)
 - Instances (per-service context)
 
-**Backend Template** (`backend-template/` submodule):
-- FastAPI project structure
-- Service implementation starting point
+**Service Templates** (git submodules):
+- `fastapi-template/` - Python FastAPI backend structure
+- `react-template/` - React TypeScript frontend structure
+- Share OpenAPI spec via `specs/openapi.json`
 
 ---
 
@@ -358,12 +407,20 @@ Not applicable (configuration repository).
 - **Git**: Version control
 - **Markdown**: File format for all docs
 
-### Optional (for microservices using this template)
+### Optional (for services using these templates)
 
-- **Python**: uv, pytest, ruff, mypy
-- **Devspace**: Local Kubernetes development
-- **GitHub CLI**: gh command for PRs/issues
-- **backend-template**: FastAPI microservice template (submodule)
+**Backend (fastapi-template)**:
+- Python: uv, pytest, ruff, mypy
+- Database: PostgreSQL, Alembic
+
+**Frontend (react-template)**:
+- Node.js: npm, Vite, Biome
+- Testing: Vitest, Playwright
+
+**Shared**:
+- Devspace: Local Kubernetes development
+- GitHub CLI: gh command for PRs/issues
+- Docker: Container builds
 
 ---
 
@@ -387,7 +444,7 @@ Not applicable (configuration repository).
 
 ---
 
-**Last Updated**: 2026-01-05 (Day 4 - Phase 1.4)
+**Last Updated**: 2026-01-25
 **Maintainer**: Matthew / workspace-template team
 
 *Update this file when:*

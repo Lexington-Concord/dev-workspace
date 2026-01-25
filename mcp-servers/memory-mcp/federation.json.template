@@ -1,0 +1,23 @@
+{
+  "enabled": false,
+  "listen_port": 9876,
+  "peers": [
+    {
+      "name": "example-peer",
+      "url": "http://192.168.1.50:9876",
+      "categories": ["patterns", "commands"],
+      "sync_direction": "pull"
+    }
+  ],
+  "sharing": {
+    "default": "private",
+    "categories": {
+      "patterns": "shared",
+      "commands": "shared",
+      "domain": "private",
+      "database": "private",
+      "architecture": "private",
+      "mistakes": "private"
+    }
+  }
+}

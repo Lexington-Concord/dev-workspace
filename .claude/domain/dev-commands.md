@@ -1,70 +1,39 @@
 # Development Commands Reference
 
-> **This is the key file that solves command repetition!** ⭐
-> All commands you use regularly for workspace-template and backend services.
+> **Workspace-level commands** that apply across all services.
+> For service-specific commands, see the service domain files.
+
+**Service-Specific Commands:**
+- [react-template.md](./react-template.md) - npm, Vite, Biome, Playwright commands
+- [fastapi-template.md](./fastapi-template.md) - uv, pytest, ruff, mypy, Alembic commands
 
 ---
 
-## Python Environment
+## Service Commands (Quick Reference)
 
-### Testing
-- `uv run pytest` - Run full test suite
-- `uv run pytest -v` - Run tests with verbose output
-- `uv run pytest -v -s` - Run tests with print output visible
-- `uv run pytest --cov` - Run tests with coverage report
-- `uv run pytest --cov --cov-report=html` - Generate HTML coverage report (opens in browser)
-- `uv run pytest tests/path/to/test_file.py` - Run specific test file
-- `uv run pytest tests/path/to/test_file.py::test_function` - Run specific test function
-- `uv run pytest -k "test_name_pattern"` - Run tests matching pattern
+### Backend (fastapi-template)
+```bash
+uv run pytest              # Run tests
+uv run ruff check          # Lint (parallel-safe)
+uv run mypy                # Type check (serial only!)
+devspace run alembic-*     # Database migrations
+```
+See [fastapi-template.md](./fastapi-template.md) for full command reference.
 
-### Linting & Type Checking
-- `uv run ruff check` - Lint code (fast, parallel-safe) ⭐ **RUN FIRST**
-- `uv run ruff check --fix` - Auto-fix linting issues
-- `uv run ruff format` - Format code
-- `uv run mypy` - Type check (run serially, NOT in parallel) ⚠️
-- `uv run mypy --strict` - Strict type checking
-- `uv run ruff check /path/to/dir` - Lint specific directory
-- `uv run mypy /path/to/dir` - Type check specific directory
-
-**CRITICAL**:
-- Always run `ruff check` before `mypy`. Ruff is parallel-safe, mypy is NOT.
-- **ALWAYS use `uv run` prefix** for Python tools (ruff, mypy, pytest, etc.) - never run them directly!
-
-### Pre-commit Hooks
-- `uv run pre-commit run --all-files` - Run all pre-commit hooks
-- `uv run pre-commit run ruff` - Run specific hook (ruff)
-- `uv run pre-commit run mypy` - Run specific hook (mypy)
-
-### Package Management
-- `uv pip list` - List installed packages
-- `uv pip show <package>` - Show package details
-- `uv tree` - Show dependency tree
-- `uv sync` - Sync dependencies from pyproject.toml
+### Frontend (react-template)
+```bash
+npm run dev                # Start dev server
+npm run dev:mock           # Start with MSW mocks
+npm test                   # Run Vitest tests
+npm run lint               # Biome lint
+```
+See [react-template.md](./react-template.md) for full command reference.
 
 ---
 
-## Database Migrations (Alembic)
+## Shared Infrastructure
 
-### Creating Migrations
-- `devspace run alembic-revision "migration message"` - Create new migration ⭐ **MOST USED**
-- `devspace run alembic-revision --autogenerate -m "message"` - Auto-generate from model changes
-
-### Applying Migrations
-- `devspace run alembic-upgrade head` - Apply all pending migrations ⭐
-- `devspace run alembic-upgrade +1` - Apply one migration forward
-- `devspace run alembic-downgrade -1` - Rollback one migration
-- `devspace run alembic-downgrade <revision>` - Downgrade to specific revision
-- `devspace run alembic-downgrade base` - Rollback all migrations (DANGEROUS)
-
-### Migration Info
-- `devspace run alembic-history` - View migration history
-- `devspace run alembic current` - Show current revision
-- `devspace run alembic heads` - Show head revisions
-- `devspace run alembic show <revision>` - Show specific migration details
-
----
-
-## Development Environment (Devspace)
+### Development Environment (Devspace)
 
 ### Starting/Stopping
 - `devspace dev` - Start local development environment ⭐ **START HERE**
@@ -88,6 +57,42 @@
 - `devspace use profile <profile-name>` - Switch profile
 - `devspace print` - Print rendered Kubernetes manifests
 - `devspace reset pods` - Restart all pods
+
+### Component-Chart Ingress Configuration
+
+**Discovery (2026-01-25)**: The component-chart supports ingress natively - no separate manifest files needed!
+
+**Configuration in devspace.yaml**:
+```yaml
+deployments:
+  backend:
+    helm:
+      values:
+        service:
+          name: fastapi-template
+          ports:
+            - port: 80
+        ingress:
+          ingressClass: traefik
+          tls: ${ROOT_DOMAIN}-tls  # or true for auto-gen
+          rules:
+            - host: api.${ROOT_DOMAIN}
+              servicePort: 80
+          annotations:  # optional
+            key: value
+```
+
+**Benefits**:
+- ✅ Configuration colocated with service definition
+- ✅ Managed lifecycle (devspace purge removes ingress)
+- ✅ No external kubectl apply needed
+- ✅ Supports TLS, annotations, multiple rules
+
+**Creates**: Standard Kubernetes Ingress resources (not Traefik IngressRoute CRDs)
+
+**References**:
+- [Ingress Docs](https://www.devspace.sh/component-chart/docs/configuration/ingress)
+- [Config Reference](https://www.devspace.sh/component-chart/docs/configuration/reference)
 
 ---
 
@@ -249,90 +254,51 @@
 
 ---
 
-## Quick Reference: Most Used Commands
+## Quick Reference: Workspace Commands
 
 ```bash
-# Start development
-devspace dev
+# Start session
+/domain-context              # Load all domain context
 
-# Run tests with coverage
-uv run pytest --cov
-
-# Lint and type check (in order!)
-uv run ruff check
-uv run mypy
-
-# Create migration
-devspace run alembic-revision "add user table"
-
-# Apply migrations
-devspace run alembic-upgrade head
-
-# View logs
-devspace logs -f
+# Search memory
+/recall "keyword"            # Find in memory files
 
 # Create PR
 gh pr create
 
-# Load domain context (start of session)
-/domain-context
+# View logs
+devspace logs -f
 
-# Search for specific info
-/recall "pytest"
+# Start dev environment
+devspace dev
 
-# Check database connection
-devspace run python -c "from app.db import engine; print(engine.url)"
-# Reset local database (DANGEROUS)
-devspace run alembic-downgrade base && devspace run alembic-upgrade head
+# Worktree for parallel work
+/worktree-create feature/xyz
 ```
+
+**For service-specific commands:**
+- Backend: See [fastapi-template.md](./fastapi-template.md)
+- Frontend: See [react-template.md](./react-template.md)
 
 ---
 
-## Command Patterns from CLAUDE.md
-
-### Parallel vs Sequential
-
-**✅ Run in PARALLEL** (single message, multiple tool calls):
-```bash
-# These are independent
-uv run ruff check &
-uv run pytest &
-# Wait for both to complete
-```
-
-**❌ Run SERIALLY** (one at a time):
-```bash
-# These depend on each other
-uv run ruff check && uv run mypy
-# OR mypy conflicts with parallel execution
-```
-
-**NEVER run mypy in parallel** - type caches conflict!
-
-### Git Commit Pattern
+## Git Commit Pattern
 
 ```bash
-# Check status and diff
-git status
-git diff
-
-# Stage and commit
+git status && git diff
 git add .
 git commit -m "$(cat <<'EOF'
 Commit message here.
 
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
-
-Co-Authored-By: Claude Sonnet 4.5 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
 EOF
 )"
 ```
 
 ---
 
-## Aliases from ~/.claude/CLAUDE.md
+## Bash Aliases
 
-Your bash aliases (from user's CLAUDE.md):
 - `gckm` = `git checkout master`
 - `gca` = `git commit -a`
 - `gp` = `git pull`
@@ -341,9 +307,7 @@ Your bash aliases (from user's CLAUDE.md):
 
 ---
 
-**Last Updated**: 2026-01-05 (Day 4 - Phase 1.4)
+**Last Updated**: 2026-01-25
 **Maintainer**: Matthew / workspace-template team
 
-*This file contains EVERY command you use regularly. Update when discovering new useful commands or flags.*
-
-**Next update**: When adding new MCP servers (Phase 2) or discovering new devspace/kubectl patterns.
+*Update this file when adding new workspace-level commands or skills.*

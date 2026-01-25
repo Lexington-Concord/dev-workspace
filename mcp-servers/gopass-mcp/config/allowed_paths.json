@@ -1,0 +1,16 @@
+{
+  "version": "1.0",
+  "rules": [
+    {
+      "prefix": "dev/",
+      "allowed": true,
+      "description": "Development environment secrets"
+    },
+    {
+      "prefix": "staging/",
+      "allowed": true,
+      "description": "Staging environment secrets"
+    }
+  ],
+  "default_policy": "deny"
+}

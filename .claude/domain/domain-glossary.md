@@ -1,7 +1,11 @@
 # Domain Glossary
 
-> **Business terms, concepts, and service responsibilities for workspace-template**
-> This file defines the vocabulary and mental model for this project.
+> **Workspace-level concepts** that apply across all services.
+> For service-specific tools and patterns, see the service domain files.
+
+**Service-Specific Glossaries:**
+- [react-template.md](./react-template.md) - React/TypeScript tools (Vite, Biome, TanStack Query, MSW)
+- [fastapi-template.md](./fastapi-template.md) - Python tools (ruff, mypy, Alembic, SQLAlchemy)
 
 ---
 
@@ -129,22 +133,46 @@
 
 ---
 
-### backend-template
+### fastapi-template
 
-**Definition**: FastAPI microservice template (git submodule)
+**Definition**: Python FastAPI backend template (git submodule)
 
-**Purpose**: Starting point for new microservices
+**Purpose**: Backend microservice starting point
 
-**Contains**:
-- FastAPI project structure
-- Docker/Kubernetes configs
-- Alembic migrations setup
-- pyproject.toml with dependencies
-- Its own `.claude/` directory with backend-specific agents/commands
+**Key Tech**: FastAPI, SQLAlchemy 2, Pydantic 2, Alembic, ruff, mypy
 
-**Usage**: Copied when running `/init-microservice` skill
+**Domain File**: [fastapi-template.md](./fastapi-template.md)
 
-**Location**: `workspace-template/backend-template/` (submodule)
+**Location**: `meta-work/fastapi-template/`
+
+---
+
+### react-template
+
+**Definition**: React TypeScript frontend template (git submodule)
+
+**Purpose**: Frontend application starting point
+
+**Key Tech**: Vite, React 19, TypeScript, TanStack Query, MSW, Biome
+
+**Domain File**: [react-template.md](./react-template.md)
+
+**Location**: `meta-work/react-template/`
+
+---
+
+### OpenAPI Contract
+
+**Definition**: Shared API specification between frontend and backend
+
+**Purpose**: Type-safe API calls, single source of truth for API types
+
+**Flow**:
+1. fastapi-template exports `specs/openapi.json`
+2. react-template imports via `npm run generate:types`
+3. Generated types in `src/api/generated/types.ts`
+
+**Benefits**: Compile-time validation, no manual type sync
 
 ---
 
@@ -164,20 +192,7 @@
 
 ---
 
-## Development Tools
-
-### uv
-
-**Definition**: Fast Python package installer and virtual environment manager
-
-**Commands**:
-- `uv run <command>` - Run command in managed environment
-- `uv pip list` - List packages
-- `uv sync` - Sync dependencies from pyproject.toml
-
-**Why uv**: Faster than pip, handles environments automatically
-
----
+## Development Tools (Shared)
 
 ### devspace
 
@@ -185,61 +200,23 @@
 
 **Purpose**: Run microservices locally with Kubernetes without complex setup
 
-**Common Commands**:
-- `devspace dev` - Start local development environment
-- `devspace logs` - Tail service logs
-- `devspace run <command>` - Execute command in dev container
-- `devspace purge` - Stop and remove dev environment
+**Key Commands**: `devspace dev`, `devspace logs`, `devspace run <command>`
 
-**Why devspace**: Mirrors production Kubernetes locally, enables `devspace run alembic-*` commands
+**Why**: Mirrors production Kubernetes locally
 
 ---
 
-### Alembic
+### Docker
 
-**Definition**: Database migration tool for SQLAlchemy
+**Definition**: Container runtime for building and running images
 
-**Usage**: Via devspace (`devspace run alembic-revision "message"`)
-
-**Common Operations**:
-- Create migration: `devspace run alembic-revision "add users table"`
-- Apply migrations: `devspace run alembic-upgrade head`
-- Rollback: `devspace run alembic-downgrade -1`
-- View history: `devspace run alembic-history`
-
-**Why Alembic**: Standard for SQLAlchemy, supports autogeneration from models
+**Usage**: Both templates use multi-stage Dockerfiles (dev, build, prod)
 
 ---
 
-### ruff
-
-**Definition**: Fast Python linter and formatter (replaces flake8, black, isort)
-
-**Commands**:
-- `uv run ruff check` - Lint code ⭐ **ALWAYS RUN FIRST**
-- `uv run ruff check --fix` - Auto-fix issues
-- `uv run ruff format` - Format code
-
-**Critical**: Zero ruff violations required before merge (enforced by code review skills)
-
-**Parallel-Safe**: Can run ruff in parallel across multiple agents
-
----
-
-### mypy
-
-**Definition**: Static type checker for Python
-
-**Commands**:
-- `uv run mypy` - Type check
-- `uv run mypy --strict` - Strict mode
-
-**Critical**:
-- Zero mypy errors required before merge
-- **NOT parallel-safe** - run serially only
-- Run AFTER ruff (ruff is faster, catches syntax errors first)
-
-**Why mypy**: Catches type errors at development time, enforced in PYTHON-PATTERNS.md
+**Service-Specific Tools:**
+- **Backend**: uv, ruff, mypy, Alembic - see [fastapi-template.md](./fastapi-template.md)
+- **Frontend**: npm, Vite, Biome, Playwright - see [react-template.md](./react-template.md)
 
 ---
 
@@ -379,14 +356,13 @@
 
 **Project Structure**:
 - [workspace-template](#workspace-template)
-- [backend-template](#backend-template)
+- [fastapi-template](#fastapi-template)
+- [react-template](#react-template)
+- [OpenAPI Contract](#openapi-contract)
 
-**Development Tools**:
-- [uv](#uv)
+**Shared Tools**:
 - [devspace](#devspace)
-- [Alembic](#alembic)
-- [ruff](#ruff)
-- [mypy](#mypy)
+- [Docker](#docker)
 
 **Workflow Concepts**:
 - [Worktree](#worktree)
@@ -400,27 +376,10 @@
 
 ---
 
----
-
-## New Tool: pytest-xdist
-
-**Definition**: Parallel test execution plugin for pytest
-
-**Commands**:
-- `uv run pytest -n auto` - Auto-detect CPU count and parallelize
-- `uv run pytest -n 4` - Use 4 workers
-
-**Why pytest-xdist**: Speeds up test suite execution for large codebases
-
-**Added**: 2026-01-05 (Developer 3)
-
----
-
-**Last Updated**: 2026-01-05 (Day 5 - Developer 3 addition)
+**Last Updated**: 2026-01-25
 **Maintainer**: Matthew / workspace-template team
 
 *Update this file when:*
-*- Introducing new concepts or tools*
+*- Introducing new workspace-level concepts*
 *- Changing terminology*
 *- Adding new phases or milestones*
-*- Team members ask "what does X mean?"*
