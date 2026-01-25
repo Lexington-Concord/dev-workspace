@@ -68,7 +68,7 @@ meta-work/
 | **FastAPI Backend** | Python 3.11+, SQLModel, Alembic, Prometheus, k8s | ✅ Complete |
 | **React Frontend** | React 18, TypeScript, Vite, TanStack Query, shadcn/ui | ✅ Complete |
 
-### Skills (30 total)
+### Skills (31 total)
 
 | Skill | Purpose | Status |
 |-------|---------|--------|
@@ -102,6 +102,7 @@ meta-work/
 | `/alembic-upgrade` | Run pending database migrations | ✅ |
 | `/alembic-revision` | Generate new migration file | ✅ |
 | `/alembic-history` | Show migration history | ✅ |
+| `/fastapi-health` | Check FastAPI service health | ✅ |
 
 ### Agents (10 total)
 
@@ -242,27 +243,31 @@ container_exec(service, cmd)   // Safe container commands (allowlisted)
 - [x] 9 new skills for all tools
 - [x] VSCode MCP configuration
 
-### Phase 5: FastAPI Service Monitor MCP
+### Phase 5: OpenAPI MCP Integration ✅ COMPLETE
 
-Monitor running services, extract OpenAPI specs, tail logs.
+**Implementation plan:** [atomic-plotting-finch](~/.claude/plans/atomic-plotting-finch.md)
+
+Provide OpenAPI spec introspection and FastAPI health monitoring.
+
+**Approach**: Use [AWS Labs OpenAPI MCP](https://awslabs.github.io/mcp/servers/openapi-mcp-server) for API introspection + custom `fastapi_health` tool.
 
 ```typescript
-// Resources
-/services/list                    // All running services with health
-/services/{name}/openapi          // Current OpenAPI spec
-/services/{name}/logs             // Recent logs
+// OpenAPI MCP (19 tools auto-generated from spec)
+health_health_get()              // Call /health endpoint
+list_orgs_organizations_get()    // List organizations
+create_user_endpoint_users_post() // Create user
+// ... all API endpoints exposed as MCP tools
 
-// Tools
-check_service_health(service_name)
-get_api_endpoints(service_name)
-tail_logs(service_name, lines, level)
+// DevSpace MCP
+fastapi_health(service)          // Pod + HTTP health check
 ```
 
 **Deliverables**:
-- [ ] Process discovery (FastAPI/uvicorn)
-- [ ] OpenAPI spec extraction
-- [ ] Log tailing with level filtering
-- [ ] Health check integration
+- [x] AWS Labs OpenAPI MCP deployed in k3d cluster
+- [x] OpenAPI spec extraction (19 tools from FastAPI endpoints)
+- [x] Health check integration (`fastapi_health` tool)
+- [x] `/fastapi-health` skill
+- [x] VSCode MCP configuration
 
 ### Phase 6: Local CI Runner MCP
 

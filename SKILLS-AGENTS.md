@@ -4,7 +4,7 @@ Complete reference for all skills and specialized agents in the meta-work worksp
 
 ---
 
-## Skills (30 total)
+## Skills (31 total)
 
 ### Core Context
 
@@ -39,6 +39,14 @@ Complete reference for all skills and specialized agents in the meta-work worksp
 | `/alembic-upgrade` | Run pending database migrations | [alembic-upgrade.md](.claude/commands/alembic-upgrade.md) |
 | `/alembic-revision` | Generate new migration file | [alembic-revision.md](.claude/commands/alembic-revision.md) |
 | `/alembic-history` | Show migration history | [alembic-history.md](.claude/commands/alembic-history.md) |
+
+### FastAPI / OpenAPI (MCP-powered)
+
+| Skill | Purpose | Docs |
+|-------|---------|------|
+| `/fastapi-health` | Check FastAPI service health | [fastapi-health.md](.claude/commands/fastapi-health.md) |
+
+**OpenAPI MCP**: Also provides 19 auto-generated tools from FastAPI's OpenAPI spec (all API endpoints callable directly).
 
 ### Code Review
 

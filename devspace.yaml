@@ -173,6 +173,13 @@ commands:
       - -c
       - |
         devspace logs -l app.kubernetes.io/component=postgres-mcp --namespace ${NAMESPACE}
+  openapi-mcp-logs:
+    description: "View openapi-mcp pod logs"
+    command: bash
+    args:
+      - -c
+      - |
+        devspace logs -l app.kubernetes.io/component=openapi-mcp --namespace ${NAMESPACE}
 
 # Deployment definitions
 
@@ -217,6 +224,41 @@ deployments:
                   secretKeyRef:
                     name: postgres-secret
                     key: POSTGRES_DB
+            resources:
+              requests:
+                cpu: "50m"
+                memory: "64Mi"
+              limits:
+                cpu: "200m"
+                memory: "256Mi"
+
+  # OpenAPI MCP Server for Claude Code API introspection
+  # Container stays alive with sleep; MCP runs via devspace enter
+  openapi-mcp:
+    namespace: ${NAMESPACE}
+    helm:
+      chart:
+        name: component-chart
+        version: "0.9.1"
+        repo: https://charts.devspace.sh
+      values:
+        containers:
+          - name: mcp
+            image: public.ecr.aws/awslabs-mcp/awslabs/openapi-mcp-server:latest
+            imagePullPolicy: IfNotPresent
+            # Keep container alive; MCP runs on-demand via devspace enter
+            command: ["sh", "-c", "sleep infinity"]
+            env:
+              - name: API_NAME
+                value: "backend"
+              - name: API_BASE_URL
+                value: "http://fastapi-template.${NAMESPACE}.svc.cluster.local"
+              - name: API_SPEC_URL
+                value: "http://fastapi-template.${NAMESPACE}.svc.cluster.local/openapi.json"
+              - name: SERVER_TRANSPORT
+                value: "stdio"
+              - name: LOG_LEVEL
+                value: "WARNING"
             resources:
               requests:
                 cpu: "50m"
@@ -302,7 +344,7 @@ deployments:
           name: fastapi-template
           ports:
             - port: 80
-              targetPort: 8000
+              containerPort: 8000
 
   # Frontend UI service
   frontend:
@@ -351,4 +393,4 @@ deployments:
           name: react-template
           ports:
             - port: 80
-              targetPort: 5173
+              containerPort: 5173

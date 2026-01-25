@@ -174,6 +174,20 @@ TOOLS_JSON='[
       },
       "required": ["resource"]
     }
+  },
+  {
+    "name": "fastapi_health",
+    "description": "Check FastAPI service health: pod status, HTTP response, and timing",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "service": {
+          "type": "string",
+          "description": "Service to check (default: backend)"
+        }
+      },
+      "required": []
+    }
   }
 ]'
 
