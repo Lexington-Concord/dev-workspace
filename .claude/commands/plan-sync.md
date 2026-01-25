@@ -15,14 +15,14 @@ Synchronize plan tasks with GitHub Issues for progress tracking.
 ## Usage
 
 ```bash
-/plan-sync                        # Sync active plan (from marker)
-/plan-sync --plan ROADMAP.md      # Sync specific plan file
-/plan-sync --dry-run              # Preview changes without creating issues
+/plan-sync                                      # Sync active plan (from marker)
+/plan-sync --plan ~/.claude/plans/my-plan/main.md  # Sync specific plan file
+/plan-sync --dry-run                            # Preview changes without creating issues
 ```
 
 ## Arguments
 
-- **--plan <path>**: Path to plan file (defaults to active plan from marker, or ROADMAP.md)
+- **--plan <path>**: Path to plan file (defaults to active plan from marker)
 - **--dry-run**: Preview what would be created/updated without making changes
 
 ## What It Does
@@ -39,7 +39,6 @@ Read the plan file and extract:
 
 | Plan Type | Label Format |
 |-----------|--------------|
-| `ROADMAP.md` | `roadmap-sync` + `phase:N` |
 | `~/.claude/plans/{id}/main.md` | `plan:{id}` |
 | Other files | `plan-sync:{filename}` |
 
@@ -109,8 +108,8 @@ Labels are auto-created on first sync:
 
 | Plan | Labels Created |
 |------|----------------|
-| ROADMAP.md | `roadmap-sync`, `phase:1`, `phase:2`, ... |
-| Plan file | `plan:{plan_id}` |
+| Plan with `plan_id` | `plan:{plan_id}` |
+| Other files | `plan-sync:{filename}` |
 
 ## Enabling Auto-Sync
 
@@ -147,7 +146,7 @@ Shows what would happen without making changes.
 
 1. If `--plan` provided, use that path
 2. Else check for plan marker (`📍 Working on: plan-name`)
-3. Else default to `./ROADMAP.md`
+3. Error if no plan found
 
 ### Step 2: Parse Tasks
 
