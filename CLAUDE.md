@@ -605,7 +605,7 @@ The old `📍 Working on: plan-name` marker system still works but is deprecated
 
 ## Documentation
 
-**Full documentation:** `~/.claude/docs/SESSION_TRACKING.md`
+**Full documentation:** `global-claude/docs/planning/SESSION_TRACKING.md`
 
 **Covers:**
 - GitHub-first workflow (recommended)
@@ -696,7 +696,7 @@ When a phase completes (100% progress):
 
 # Planning Standards
 
-**For universal planning standards, guidelines, and best practices, see [~/.claude/docs/PLANNING_STANDARDS.md](file:///home/matthew/.claude/docs/PLANNING_STANDARDS.md)**
+**For universal planning standards, guidelines, and best practices, see [global-claude/docs/planning/PLANNING_STANDARDS.md](global-claude/docs/planning/PLANNING_STANDARDS.md)**
 
 Key topics covered:
 - Fresh-context execution principle
@@ -736,7 +736,7 @@ Key topics covered:
 
 ## Documentation
 
-**Full documentation:** `~/.claude/docs/RALPH_LOOP.md`
+**Full documentation:** `global-claude/docs/workflow/RALPH_LOOP.md`
 
 **Covers:**
 - How it works (iterative prompt feeding)
