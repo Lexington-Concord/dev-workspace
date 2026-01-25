@@ -4,7 +4,7 @@ Complete reference for all skills and specialized agents in the meta-work worksp
 
 ---
 
-## Skills (31 total)
+## Skills (38 total)
 
 ### Core Context
 
@@ -47,6 +47,23 @@ Complete reference for all skills and specialized agents in the meta-work worksp
 | `/fastapi-health` | Check FastAPI service health | [fastapi-health.md](.claude/commands/fastapi-health.md) |
 
 **OpenAPI MCP**: Also provides 19 auto-generated tools from FastAPI's OpenAPI spec (all API endpoints callable directly).
+
+### Service Dependencies
+
+| Skill | Purpose | Docs |
+|-------|---------|------|
+| `/dependency-graph` | Analyze full service dependency graph | [dependency-graph.md](.claude/commands/dependency-graph.md) |
+| `/dependencies-upstream` | Show services that a given service depends on | [dependencies-upstream.md](.claude/commands/dependencies-upstream.md) |
+| `/dependencies-downstream` | Show services that depend on a given service | [dependencies-downstream.md](.claude/commands/dependencies-downstream.md) |
+| `/api-contract-check` | Check API contract compatibility between services | [api-contract-check.md](.claude/commands/api-contract-check.md) |
+| `/change-impact` | Analyze impact of changes to a service | [change-impact.md](.claude/commands/change-impact.md) |
+
+### Cross-Repo Coordination
+
+| Skill | Purpose | Docs |
+|-------|---------|------|
+| `/sync-templates` | Update .claude configs across service repos from meta-work | [sync-templates.md](.claude/commands/sync-templates.md) |
+| `/cross-repo-change` | Coordinate breaking API changes across repos with linked PRs | [cross-repo-change.md](.claude/commands/cross-repo-change.md) |
 
 ### Code Review
 
@@ -197,6 +214,27 @@ CLI tool for test/lint/type-check operations. Pre-approved in settings.local.jso
 **Supports**: fastapi-template (Python) and react-template (TypeScript)
 
 **Parallel warning**: Python mypy is NOT parallel-safe. Run serially or after parallel work completes.
+
+---
+
+## Dependency Graph CLI
+
+CLI tool for analyzing service dependencies and impact analysis.
+
+```bash
+./mcp-servers/dependency-graph-mcp/dependency-graph.sh <tool> [service] [options]
+```
+
+| Tool | Description | Arguments |
+|------|-------------|-----------|
+| `analyze_dependencies` | Build/refresh dependency graph | `--force`, `--json` |
+| `get_upstream` | Services this depends on | `<service>` |
+| `get_downstream` | Services that depend on this | `<service>` |
+| `check_api_contract` | Compare API contracts | `<provider> <consumer>` |
+| `find_affected` | Impact analysis | `<service>` |
+| `validate_change` | Safety validation | `<service> <change>` |
+
+**Supports**: fastapi-template (Python), react-template (TypeScript), postgres
 
 ---
 

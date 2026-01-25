@@ -23,7 +23,8 @@
       "Bash(./scripts/manage-test-instance.sh:*)",
       "Bash(./scripts/templatize.sh:*)",
       "Bash(uv run sphinx-build:*)",
-      "Bash(./mcp-servers/ci-runner-mcp/ci-runner.sh:*)"
+      "Bash(./mcp-servers/ci-runner-mcp/ci-runner.sh:*)",
+      "Bash(./mcp-servers/dependency-graph-mcp/dependency-graph.sh:*)"
     ],
     "deny": [
       "Edit(../**/alembic/versions/*.py)",

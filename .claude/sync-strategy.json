@@ -1,0 +1,22 @@
+{
+  "symlink": [
+    "shared",
+    "agents",
+    "commands"
+  ],
+  "copy": [
+    "domain",
+    "hooks"
+  ],
+  "merge": [
+    "settings.json"
+  ],
+  "exclude": [
+    "settings.local.json",
+    ".env",
+    ".cache",
+    "__pycache__",
+    "*.pyc",
+    ".DS_Store"
+  ]
+}

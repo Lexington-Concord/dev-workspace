@@ -68,7 +68,7 @@ meta-work/
 | **FastAPI Backend** | Python 3.11+, SQLModel, Alembic, Prometheus, k8s | ✅ Complete |
 | **React Frontend** | React 18, TypeScript, Vite, TanStack Query, shadcn/ui | ✅ Complete |
 
-### Skills (31 total)
+### Skills (38 total)
 
 | Skill | Purpose | Status |
 |-------|---------|--------|
@@ -103,6 +103,13 @@ meta-work/
 | `/alembic-revision` | Generate new migration file | ✅ |
 | `/alembic-history` | Show migration history | ✅ |
 | `/fastapi-health` | Check FastAPI service health | ✅ |
+| `/dependency-graph` | Analyze full service dependency graph | ✅ |
+| `/dependencies-upstream` | Services this service depends on | ✅ |
+| `/dependencies-downstream` | Services that depend on this service | ✅ |
+| `/api-contract-check` | Check API contract compatibility | ✅ |
+| `/change-impact` | Analyze impact of changes | ✅ |
+| `/sync-templates` | Update .claude configs across repos | ✅ |
+| `/cross-repo-change` | Coordinate API changes with linked PRs | ✅ |
 
 ### Agents (10 total)
 
@@ -300,7 +307,7 @@ coverage       # Gap analysis
 
 **Watch mode**: Deferred - not needed with PostToolUse hooks
 
-### Phase 7: Service Dependency Graph MCP
+### Phase 7: Service Dependency Graph MCP ✅ COMPLETE
 
 Map microservice dependencies for impact analysis.
 
@@ -317,18 +324,18 @@ validate_change_safety(service, change)
 ```
 
 **Deliverables**:
-- [ ] Python import analysis
-- [ ] HTTP client call detection
-- [ ] API contract comparison
-- [ ] Impact analysis tooling
+- [x] Python import analysis
+- [x] HTTP client call detection
+- [x] API contract comparison
+- [x] Impact analysis tooling
 
-### Phase 8: Cross-Repo Tooling
+### Phase 8: Cross-Repo Tooling ✅ COMPLETE
 
 Skills for coordinating changes across multiple microservices.
 
 **Deliverables**:
-- [ ] `/sync-templates` - Update .claude configs across repos
-- [ ] `/cross-repo-change` - Coordinate API contract changes with linked PRs
+- [x] `/sync-templates` - Update .claude configs across repos
+- [x] `/cross-repo-change` - Coordinate API contract changes with linked PRs
 
 ### Phase 9: Federated Memory MCP
 
@@ -430,10 +437,7 @@ Consolidate scripts, add proper version control, and clean up accumulated cruft.
 
 ## Skills Not Yet Implemented
 
-| Skill | Purpose | Phase |
-|-------|---------|-------|
-| `/sync-templates` | Update .claude configs across repos | Phase 7 |
-| `/cross-repo-change` | Coordinate changes across services | Phase 7 |
+All planned skills from Phases 1-8 have been implemented.
 
 ---
 

@@ -31,7 +31,8 @@
       "Bash(devspace enter:*)",
       "Bash(uv run pytest:*)",
       "Bash(./mcp-servers/ci-runner-mcp/ci-runner.sh:*)",
-      "Bash(npm run lint:fix:*)"
+      "Bash(npm run lint:fix:*)",
+      "Bash(./mcp-servers/dependency-graph-mcp/dependency-graph.sh:*)"
     ]
   },
   "enabledPlugins": {
