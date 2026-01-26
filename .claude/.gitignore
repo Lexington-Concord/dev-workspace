@@ -1,0 +1,5 @@
+# Machine-specific settings
+settings.local.json
+
+# Archived
+.archived/
