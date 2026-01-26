@@ -8,6 +8,35 @@ Configuration for working with Claude Code AI assistant.
 
 ---
 
+# Infrastructure Separation
+
+Claude infrastructure is split between two directories:
+
+| Directory | Purpose | Scope |
+|-----------|---------|-------|
+| `global-claude/` | Planning, session management, workflow tools | All workspaces (symlinked to `~/.claude/`) |
+| `.claude/` | Review agents, domain context, workspace commands | This workspace only |
+
+**global-claude/** (→ `~/.claude/`):
+- Session tracking: `/session-done`, `/start-issue`
+- Plan management: `/plan-to-issues`, lifecycle scripts
+- Global hooks: plan-exit-structure, post_todo_complete
+- Settings: permissions, tool configurations
+
+**.claude/** (workspace-specific):
+- Review agents: code-reviewer, architecture-reviewer, etc.
+- Domain context: database-schema, architecture docs
+- Workspace commands: devspace, alembic, microservice init
+
+**Installation:** Run `./install-claude.sh` to create symlinks from `~/.claude/` to `global-claude/`.
+
+**Documentation:**
+- [global-claude/README.md](global-claude/README.md) - Global infrastructure
+- [.claude/README.md](.claude/README.md) - Workspace tools
+- [global-claude/MIGRATION.md](global-claude/MIGRATION.md) - Migration details
+
+---
+
 # Model Usage & Cost Optimization
 
 **Cost per 1M tokens:** Haiku $0.25/$1.25 | Sonnet $3/$15 | Opus $15/$75
@@ -662,7 +691,7 @@ When a phase completes (100% progress):
 
 ## Documentation
 
-**Full documentation:** `~/.claude/commands/plan-lifecycle.md`
+**Full documentation:** [global-claude/commands/plan-lifecycle.md](global-claude/commands/plan-lifecycle.md)
 
 # Plan Decomposition
 
@@ -690,7 +719,7 @@ When a phase completes (100% progress):
 
 ## Documentation
 
-**Full documentation:** `~/.claude/commands/decompose-plan.md`
+**Full documentation:** [global-claude/commands/decompose-plan.md](global-claude/commands/decompose-plan.md)
 
 **Covers:** Section detection, category heuristics, file naming, frontmatter structure, troubleshooting
 
