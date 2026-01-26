@@ -66,7 +66,8 @@
       "Bash(date:*)",
       "Bash(tree:*)",
       "Bash(echo:*)",
-      "Bash(/bin/cp:*)"
+      "Bash(/bin/cp:*)",
+      "Bash(~/.claude/scripts/plan_lifecycle.py:*)"
     ],
     "deny": [
       "Read(//home/matthew/.claude/plans/.handoffs/**)",
@@ -77,6 +78,7 @@
       "/home/matthew/workspace/meta-work/global-claude/plans"
     ]
   },
+  "enableAllProjectMcpServers": true,
   "hooks": {
     "PostToolUse": [
       {
@@ -101,7 +103,6 @@
       }
     ]
   },
-  "enableAllProjectMcpServers": true,
   "enabledPlugins": {
     "ralph-loop@claude-plugins-official": true
   }
