@@ -67,7 +67,8 @@
       "Bash(tree:*)",
       "Bash(echo:*)",
       "Bash(/bin/cp:*)",
-      "Bash(~/.claude/scripts/plan_lifecycle.py:*)"
+      "Bash(~/.claude/scripts/plan_lifecycle.py:*)",
+      "Bash(gh pr create:*)"
     ],
     "deny": [
       "Read(//home/matthew/.claude/plans/.handoffs/**)",
