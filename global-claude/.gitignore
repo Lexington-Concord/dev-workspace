@@ -1,0 +1,21 @@
+# Runtime state (should never exist here, but just in case)
+projects/
+file-history/
+shell-snapshots/
+todos/
+debug/
+plugins/
+cache/
+session-env/
+statsig/
+telemetry/
+paste-cache/
+ide/
+
+# Credentials
+.credentials.json
+stats-cache.json
+history.jsonl
+
+# Plans submodule is tracked separately
+# (no exclusion needed if using git submodule)

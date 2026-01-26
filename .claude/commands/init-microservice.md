@@ -308,7 +308,7 @@ Result: Service at `../notification-service/` with port 8003 configured.
 
 4. Start development!
 
-Service created successfully at: /home/matthew/workspace/meta-work/user-auth-service
+Service created successfully at: ./user-auth-service
 ```
 
 ## Related Skills

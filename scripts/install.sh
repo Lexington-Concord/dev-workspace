@@ -212,6 +212,59 @@ setup_node() {
   fi
 }
 
+# Setup Claude Code global config symlinks
+setup_claude_config() {
+  info "Setting up Claude Code configuration..."
+
+  local GLOBAL_CLAUDE_DIR
+  GLOBAL_CLAUDE_DIR="$(cd "$(dirname "$0")/.." && pwd)/global-claude"
+
+  # Ensure ~/.claude directory exists
+  mkdir -p "$HOME/.claude"
+
+  # Symlink settings.json
+  if [ -L "$HOME/.claude/settings.json" ]; then
+    info "Claude settings.json: Already symlinked"
+  elif [ -f "$HOME/.claude/settings.json" ]; then
+    # Backup existing settings
+    mv "$HOME/.claude/settings.json" "$HOME/.claude/settings.json.backup"
+    warn "Backed up existing settings.json to settings.json.backup"
+    ln -s "$GLOBAL_CLAUDE_DIR/settings.json" "$HOME/.claude/settings.json"
+    info "Claude settings.json: Symlinked"
+  else
+    ln -s "$GLOBAL_CLAUDE_DIR/settings.json" "$HOME/.claude/settings.json"
+    info "Claude settings.json: Symlinked"
+  fi
+
+  # Symlink commands directory
+  if [ -L "$HOME/.claude/commands" ]; then
+    info "Claude commands: Already symlinked"
+  elif [ -d "$HOME/.claude/commands" ]; then
+    mv "$HOME/.claude/commands" "$HOME/.claude/commands.backup"
+    warn "Backed up existing commands to commands.backup"
+    ln -s "$GLOBAL_CLAUDE_DIR/commands" "$HOME/.claude/commands"
+    info "Claude commands: Symlinked"
+  else
+    ln -s "$GLOBAL_CLAUDE_DIR/commands" "$HOME/.claude/commands"
+    info "Claude commands: Symlinked"
+  fi
+
+  # Symlink docs directory
+  if [ -L "$HOME/.claude/docs" ]; then
+    info "Claude docs: Already symlinked"
+  elif [ -d "$HOME/.claude/docs" ]; then
+    mv "$HOME/.claude/docs" "$HOME/.claude/docs.backup"
+    warn "Backed up existing docs to docs.backup"
+    ln -s "$GLOBAL_CLAUDE_DIR/docs" "$HOME/.claude/docs"
+    info "Claude docs: Symlinked"
+  else
+    ln -s "$GLOBAL_CLAUDE_DIR/docs" "$HOME/.claude/docs"
+    info "Claude docs: Symlinked"
+  fi
+
+  info "Claude Code configuration: Ready"
+}
+
 # Verify installation
 verify_installation() {
   echo ""
@@ -228,6 +281,13 @@ verify_installation() {
       all_ok=false
     fi
   done
+
+  # Check Claude Code config symlinks
+  if [ -L "$HOME/.claude/settings.json" ]; then
+    echo -e "  ${GREEN}✓${NC} Claude settings.json (symlink)"
+  else
+    echo -e "  ${YELLOW}○${NC} Claude settings.json (not symlinked)"
+  fi
 
   echo ""
 
@@ -285,6 +345,10 @@ main() {
   info "Setting up language environments..."
   setup_python
   setup_node
+  echo ""
+
+  info "Setting up Claude Code configuration..."
+  setup_claude_config
   echo ""
 
   info "Creating Kubernetes cluster..."
