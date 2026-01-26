@@ -1,6 +1,23 @@
-# Claude Code Templates - Universal Patterns
+# Workspace-Specific Claude Configuration
 
-Reusable Claude Code agents, commands, and shared documentation for any project.
+This directory contains Claude Code configuration specific to **this workspace only**. For global planning and session tools, see [global-claude/](../global-claude/README.md).
+
+## Separation of Concerns
+
+| Directory | Purpose | Scope |
+|-----------|---------|-------|
+| `.claude/` (this) | Workspace agents, domain context, local commands | This workspace |
+| `global-claude/` | Planning, sessions, workflow tools | All workspaces |
+
+**Use `.claude/` for:**
+- Review agents customized for this project's tech stack
+- Domain-specific context (database schema, architecture)
+- Workspace commands (devspace, alembic, microservice init)
+
+**Use `global-claude/` for:**
+- Session tracking (`/session-done`, `/start-issue`)
+- Plan management (`/plan-to-issues`, lifecycle)
+- Global hooks and settings
 
 ## What's Included
 
@@ -126,6 +143,12 @@ These templates enforce:
 - **Prefer built-ins** - Stdlib over custom implementations
 - **Keep it simple** - KISS over premature abstraction
 - **Be proactive** - Delegate to agents for parallel work
+
+## Related
+
+- [global-claude/README.md](../global-claude/README.md) - Global planning and session tools
+- [CLAUDE.md](../CLAUDE.md) - Main project instructions
+- [global-claude/MIGRATION.md](../global-claude/MIGRATION.md) - Migration documentation
 
 ## License
 

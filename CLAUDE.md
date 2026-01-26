@@ -8,6 +8,35 @@ Configuration for working with Claude Code AI assistant.
 
 ---
 
+# Infrastructure Separation
+
+Claude infrastructure is split between two directories:
+
+| Directory | Purpose | Scope |
+|-----------|---------|-------|
+| `global-claude/` | Planning, session management, workflow tools | All workspaces (symlinked to `~/.claude/`) |
+| `.claude/` | Review agents, domain context, workspace commands | This workspace only |
+
+**global-claude/** (→ `~/.claude/`):
+- Session tracking: `/session-done`, `/start-issue`
+- Plan management: `/plan-to-issues`, lifecycle scripts
+- Global hooks: plan-exit-structure, post_todo_complete
+- Settings: permissions, tool configurations
+
+**.claude/** (workspace-specific):
+- Review agents: code-reviewer, architecture-reviewer, etc.
+- Domain context: database-schema, architecture docs
+- Workspace commands: devspace, alembic, microservice init
+
+**Installation:** Run `./install-claude.sh` to create symlinks from `~/.claude/` to `global-claude/`.
+
+**Documentation:**
+- [global-claude/README.md](global-claude/README.md) - Global infrastructure
+- [.claude/README.md](.claude/README.md) - Workspace tools
+- [global-claude/MIGRATION.md](global-claude/MIGRATION.md) - Migration details
+
+---
+
 # Model Usage & Cost Optimization
 
 **Cost per 1M tokens:** Haiku $0.25/$1.25 | Sonnet $3/$15 | Opus $15/$75
@@ -102,6 +131,30 @@ When spawning parallel agents with `run_in_background: true`:
 - For heavyweight operations (full pytest, large project builds): spawn 3-4 agents max
 - For lightweight operations (linting, quick checks): can spawn up to 6 agents
 - Adjust based on your machine capacity
+
+## Agent File Operations
+
+**Problem:** Background agents have limited Bash permissions and shell aliases (e.g., `cp -i`) block on prompts.
+
+**Rule: Agents MUST use Read/Write tools for file operations, NOT Bash.**
+
+| Operation | Use This | NOT This |
+|-----------|----------|----------|
+| Copy file | `Read` source → `Write` destination | `Bash(cp ...)` |
+| Move file | `Read` → `Write` → `Bash(rm)` | `Bash(mv ...)` |
+| Create file | `Write` | `Bash(echo >)` |
+| Read file | `Read` | `Bash(cat)` |
+
+**Why:**
+- Read/Write tools are always permitted for agents
+- No shell alias conflicts
+- No permission prompts
+- Structured output, better error handling
+
+**Fallback (if Bash required):** Use full paths (`/bin/cp`) to bypass aliases.
+
+**In agent prompts, include:**
+> "For file operations, use Read/Write tools instead of Bash. Do NOT use cp, mv, or cat commands."
 
 # Code Writing Process
 
@@ -581,7 +634,7 @@ The old `📍 Working on: plan-name` marker system still works but is deprecated
 
 ## Documentation
 
-**Full documentation:** `~/.claude/docs/SESSION_TRACKING.md`
+**Full documentation:** `global-claude/docs/planning/SESSION_TRACKING.md`
 
 **Covers:**
 - GitHub-first workflow (recommended)
@@ -638,7 +691,7 @@ When a phase completes (100% progress):
 
 ## Documentation
 
-**Full documentation:** `~/.claude/commands/plan-lifecycle.md`
+**Full documentation:** [global-claude/commands/plan-lifecycle.md](global-claude/commands/plan-lifecycle.md)
 
 # Plan Decomposition
 
@@ -666,13 +719,13 @@ When a phase completes (100% progress):
 
 ## Documentation
 
-**Full documentation:** `~/.claude/commands/decompose-plan.md`
+**Full documentation:** [global-claude/commands/decompose-plan.md](global-claude/commands/decompose-plan.md)
 
 **Covers:** Section detection, category heuristics, file naming, frontmatter structure, troubleshooting
 
 # Planning Standards
 
-**For universal planning standards, guidelines, and best practices, see [~/.claude/docs/PLANNING_STANDARDS.md](file:///home/matthew/.claude/docs/PLANNING_STANDARDS.md)**
+**For universal planning standards, guidelines, and best practices, see [global-claude/docs/planning/PLANNING_STANDARDS.md](global-claude/docs/planning/PLANNING_STANDARDS.md)**
 
 Key topics covered:
 - Fresh-context execution principle
@@ -712,7 +765,7 @@ Key topics covered:
 
 ## Documentation
 
-**Full documentation:** `~/.claude/docs/RALPH_LOOP.md`
+**Full documentation:** `global-claude/docs/workflow/RALPH_LOOP.md`
 
 **Covers:**
 - How it works (iterative prompt feeding)
