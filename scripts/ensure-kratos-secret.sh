@@ -22,7 +22,7 @@ POSTGRES_PASSWORD=$(kubectl get secret postgres-secret -n "$NAMESPACE" -o jsonpa
 DSN="postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres.${NAMESPACE}.svc.cluster.local:5432/kratos"
 
 SECRETS_COOKIE=$(openssl rand -base64 32)
-SECRETS_CIPHER=$(openssl rand -base64 32)
+SECRETS_CIPHER=$(openssl rand -hex 16)  # 16 bytes → 32 hex characters (max 32 chars)
 
 kubectl create secret generic "$SECRET_NAME" \
   --namespace="$NAMESPACE" \

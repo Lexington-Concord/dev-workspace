@@ -10,13 +10,23 @@ Convert an approved plan file into GitHub Issues for execution tracking.
 ## Usage
 
 ```bash
-/plan-to-issues                              # Convert active/recent plan
-/plan-to-issues --project 1                  # Add to project #1
+/plan-to-issues                              # Create new project + issues
+/plan-to-issues --project 1                  # Add to existing project #1
 /plan-to-issues --plan ~/.claude/plans/foo/main.md  # Specific plan
 /plan-to-issues --dry-run                    # Preview without creating
 ```
 
 ## What It Creates
+
+### GitHub Project (Automatic)
+
+When `--project` is NOT specified:
+- Creates a new GitHub Project with the plan title
+- Adds all phase issues to the new project
+
+When `--project N` IS specified:
+- Uses existing project #N
+- Adds all phase issues to that project
 
 ### Phase Issues
 
@@ -51,13 +61,23 @@ Implement authentication with Ory Kratos.
 - [ ] Implement session middleware
 ```
 
-**Result:**
+**Result (without --project):**
 ```
+Created project #2: User Authentication
 #51 - Phase 1: Configuration (2 tasks)
 #52 - Phase 2: Backend Integration (3 tasks)
+
+All issues added to project #2
 ```
 
-With `--project 1`, these are also added to Project #1.
+**Result (with --project 1):**
+```
+Using existing project #1
+#51 - Phase 1: Configuration (2 tasks)
+#52 - Phase 2: Backend Integration (3 tasks)
+
+All issues added to existing project #1
+```
 
 ## Workflow
 

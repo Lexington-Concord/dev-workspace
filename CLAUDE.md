@@ -567,7 +567,7 @@ If hooks become slow on large files, adjust timeout in settings.
 
 ```
 1. Plan mode → design approach (local file)
-2. /plan-to-issues → create GitHub Issues
+2. /plan-to-issues → create GitHub Project + Issues automatically
 3. /start-issue #N → pull work, set context
 4. Work on tasks
 5. /session-done --issue #N → post summary, update tasks
@@ -577,7 +577,8 @@ If hooks become slow on large files, adjust timeout in settings.
 
 | Skill | Purpose |
 |-------|---------|
-| `/plan-to-issues --project N` | Convert approved plan → GitHub Issues (one per phase) |
+| `/plan-to-issues` | Create GitHub Project (auto) + Issues (one per phase) |
+| `/plan-to-issues --project N` | Add issues to existing project N instead |
 | `/start-issue #N` | Pull issue, parse tasks, set session context |
 | `/start-issue #N --parallel` | Same, with parallel agent execution |
 | `/start-phase plan-name N` | Find phase by name, call start-issue |

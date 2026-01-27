@@ -12,19 +12,11 @@ fi
 if ! k3d cluster list | grep -q "^${cluster_name}\\b"; then
   echo "Creating k3d cluster: ${cluster_name}"
   # Note: No port mappings - DevSpace handles all port forwarding
+  # Note: No registry - DevSpace handles image building and loading
   k3d cluster create "${cluster_name}" \
     --agents 2 \
-    --servers 1 \
-    --registry-create "${cluster_name}-registry:5000"
+    --servers 1
 fi
-
-# Import local images if they exist
-for image in "fastapi_template:dev" "react_template:dev"; do
-  if docker image inspect "${image}" &>/dev/null; then
-    echo "Importing image: ${image}"
-    k3d image import "${image}" -c "$cluster_name"
-  fi
-done
 
 # Wait for cluster to be ready
 echo "Waiting for cluster to be ready..."

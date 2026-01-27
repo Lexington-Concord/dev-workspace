@@ -1,3 +1,16 @@
+# Python environment
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+
+# UV lockfile (regenerated on sync)
+uv.lock
+
 # Runtime state (should never exist here, but just in case)
 projects/
 file-history/

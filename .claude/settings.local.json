@@ -3,7 +3,8 @@
     "allow": [
       "Bash(.claude/hooks/**/*)",
       "Bash(~/.claude/scripts/session_complete.py:*)",
-      "Bash(~/.claude/skills/debug-end.sh)"
+      "Bash(~/.claude/skills/debug-end.sh)",
+      "Bash(ls:*)"
     ],
     "ask": []
   },

@@ -16,11 +16,11 @@ vars:
     source: env
   # Backend configuration
   BACKEND_IMAGE:
-    default: "fastapi_template"
+    default: "fastapi-template"
     source: env
   # Frontend configuration
   FRONTEND_IMAGE:
-    default: "react_template"
+    default: "react-template"
     source: env
   IMAGE_TAG:
     default: dev
@@ -42,6 +42,9 @@ vars:
   ENABLE_POSTGRES_MCP:
     default: "true"
     source: env
+
+localRegistry:
+  enabled: false
 
 images:
   backend:
@@ -77,6 +80,7 @@ pipelines:
       # Generate DB credentials if needed (idempotent)
       bash scripts/ensure-db-secret.sh
       bash scripts/ensure-kratos-secret.sh
+      bash scripts/ensure-oathkeeper-jwt-keys.sh
       create_deployments --all
   dev:
     run: |-
@@ -94,6 +98,7 @@ pipelines:
       # Generate DB credentials if needed (idempotent)
       bash scripts/ensure-db-secret.sh
       bash scripts/ensure-kratos-secret.sh
+      bash scripts/ensure-oathkeeper-jwt-keys.sh
       create_deployments --all
       start_dev --all
 
@@ -142,6 +147,17 @@ commands:
       - -c
       - |
         devspace dev --skip-build backend
+  init:
+    description: "Initialize k3d cluster and namespace for first-time setup"
+    command: bash
+    args:
+      - -c
+      - |
+        # Create cluster and namespace
+        bash scripts/k3d-up.sh
+        # Tell DevSpace which namespace to use
+        devspace use namespace "${NAMESPACE:-warren-enterprises-ltd}"
+        echo "✓ Cluster and namespace initialized. Run 'devspace dev' to start services."
   build-prod:
     description: "Build production Docker images for both services"
     command: bash
@@ -163,7 +179,7 @@ commands:
           --container api \
           --namespace "${NAMESPACE}" \
           --label-selector "app.kubernetes.io/name=devspace-app" \
-          -- sh -lc 'export DATABASE_URL="postgresql+asyncpg://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres.warren-enterprises-ltd.svc.cluster.local:5432/$POSTGRES_DB" && uv run alembic upgrade head'
+          -- sh -lc 'export DATABASE_URL="postgresql+asyncpg://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres.${NAMESPACE}.svc.cluster.local:5432/$POSTGRES_DB" && uv run alembic upgrade head'
   k3d-down:
     description: "Delete the local k3d cluster"
     command: bash
@@ -195,6 +211,7 @@ deployments:
     namespace: ${NAMESPACE}
     kubectl:
       manifests:
+        - fastapi-template/k8s/postgres-init-configmap.yaml
         - fastapi-template/k8s/postgres-service.yaml
         - fastapi-template/k8s/postgres-statefulset.yaml
 
@@ -272,6 +289,14 @@ deployments:
                 cpu: "200m"
                 memory: "256Mi"
 
+  # Kratos ConfigMaps (required before Kratos deployment)
+  kratos-config:
+    namespace: ${NAMESPACE}
+    kubectl:
+      manifests:
+        - fastapi-template/k8s/kratos-config.yaml
+        - fastapi-template/k8s/kratos-identity-schema.yaml
+
   # Ory Kratos - Identity & session management
   kratos:
     namespace: ${NAMESPACE}
@@ -282,6 +307,17 @@ deployments:
         repo: https://charts.devspace.sh
       values:
         initContainers:
+          - name: wait-for-postgres
+            image: busybox:1.36
+            command:
+              - sh
+              - -c
+              - |
+                until nc -z postgres.${NAMESPACE}.svc.cluster.local 5432; do
+                  echo "Waiting for postgres..."
+                  sleep 2
+                done
+                echo "Postgres is ready!"
           - name: kratos-automigrate
             image: oryd/kratos:v1.1
             command: ["kratos", "migrate", "sql", "-e", "--yes"]
@@ -319,12 +355,16 @@ deployments:
                     name: kratos-secret
                     key: SECRETS_CIPHER
             volumeMounts:
-              - name: kratos-config
-                mountPath: /etc/config/kratos.yaml
-                subPath: kratos.yaml
-              - name: identity-schema
-                mountPath: /etc/config/identity.schema.json
-                subPath: identity.schema.json
+              - containerPath: /etc/config/kratos.yaml
+                volume:
+                  name: kratos-config
+                  subPath: kratos.yaml
+                  readOnly: true
+              - containerPath: /etc/config/identity.schema.json
+                volume:
+                  name: identity-schema
+                  subPath: identity.schema.json
+                  readOnly: true
             readinessProbe:
               httpGet:
                 path: /health/ready
@@ -370,6 +410,14 @@ deployments:
             - host: kratos.${ROOT_DOMAIN}
               servicePort: 4433
 
+  # Oathkeeper ConfigMaps (required before Oathkeeper deployment)
+  oathkeeper-config:
+    namespace: ${NAMESPACE}
+    kubectl:
+      manifests:
+        - fastapi-template/k8s/oathkeeper-config.yaml
+        - fastapi-template/k8s/oathkeeper-rules.yaml
+
   # Ory Oathkeeper - API Gateway
   oathkeeper:
     namespace: ${NAMESPACE}
@@ -390,12 +438,21 @@ deployments:
               - containerPort: 4456
                 name: api
             volumeMounts:
-              - name: oathkeeper-config
-                mountPath: /etc/config/config.yaml
-                subPath: config.yaml
-              - name: oathkeeper-rules
-                mountPath: /etc/config/access-rules.yaml
-                subPath: access-rules.yaml
+              - containerPath: /etc/config/config.yaml
+                volume:
+                  name: oathkeeper-config
+                  subPath: config.yaml
+                  readOnly: true
+              - containerPath: /etc/config/access-rules.yaml
+                volume:
+                  name: oathkeeper-rules
+                  subPath: access-rules.yaml
+                  readOnly: true
+              - containerPath: /etc/secrets/jwks.json
+                volume:
+                  name: jwt-keys
+                  subPath: jwks.json
+                  readOnly: true
             readinessProbe:
               httpGet:
                 path: /health/ready
@@ -423,6 +480,9 @@ deployments:
           - name: oathkeeper-rules
             configMap:
               name: oathkeeper-rules
+          - name: jwt-keys
+            secret:
+              secretName: oathkeeper-jwt-keys
 
         service:
           name: oathkeeper
@@ -438,7 +498,7 @@ deployments:
             - host: api.${ROOT_DOMAIN}
               servicePort: 80
 
-  # Backend API service
+  # Backend Application (fastapi-template)
   backend:
     namespace: ${NAMESPACE}
     helm:
@@ -447,17 +507,20 @@ deployments:
         version: "0.9.1"
         repo: https://charts.devspace.sh
       values:
+        name: fastapi-template
+        fullnameOverride: fastapi-template  # Explicit name prevents auto-generation from image
+        labels:
+          app.kubernetes.io/name: devspace-app
+          app.kubernetes.io/component: backend
         containers:
           - name: api
             image: ${runtime.images.backend.image}:${runtime.images.backend.tag}
             imagePullPolicy: IfNotPresent
             ports:
-              - containerPort: 8000
-            # Command override to construct DATABASE_URL from secret values at runtime
-            command: ["sh", "-c", "export DATABASE_URL=\"postgresql+asyncpg://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres.warren-enterprises-ltd.svc.cluster.local:5432/$POSTGRES_DB\" && exec uv run uvicorn fastapi_template.main:app --host 0.0.0.0 --port 8000"]
+              - containerPort: "8000"
             env:
               - name: APP_NAME
-                value: fastapi_template
+                value: fastapi-template
               - name: ENVIRONMENT
                 value: ${ENVIRONMENT}
               - name: LOG_LEVEL
@@ -466,8 +529,8 @@ deployments:
                 value: "false"
               - name: ENABLE_METRICS
                 value: "true"
-              - name: NAMESPACE
-                value: ${NAMESPACE}
+              - name: DATABASE_URL
+                value: postgresql+asyncpg://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres.${NAMESPACE}.svc.cluster.local:5432/$(POSTGRES_DB)
               - name: POSTGRES_USER
                 valueFrom:
                   secretKeyRef:
@@ -486,13 +549,13 @@ deployments:
             readinessProbe:
               httpGet:
                 path: /health
-                port: 8000
+                port: "8000"
               initialDelaySeconds: 5
               periodSeconds: 10
             livenessProbe:
               httpGet:
                 path: /health
-                port: 8000
+                port: "8000"
               initialDelaySeconds: 10
               periodSeconds: 20
             resources:
@@ -502,22 +565,12 @@ deployments:
               limits:
                 cpu: "500m"
                 memory: "512Mi"
-            securityContext:
-              runAsNonRoot: true
-              runAsUser: 1000
-              runAsGroup: 1000
-              allowPrivilegeEscalation: false
-              readOnlyRootFilesystem: false  # Python needs __pycache__ writes
-              capabilities:
-                drop:
-                  - ALL
         service:
-          name: fastapi-template
           ports:
             - port: 80
-              containerPort: 8000
+              targetPort: 8000
 
-  # Frontend UI service
+  # Frontend Application (react-template)
   frontend:
     namespace: ${NAMESPACE}
     helm:
@@ -526,12 +579,29 @@ deployments:
         version: "0.9.1"
         repo: https://charts.devspace.sh
       values:
+        name: react-template
+        fullnameOverride: react-template  # Explicit name prevents auto-generation from image
+        labels:
+          app.kubernetes.io/name: devspace-app
+          app.kubernetes.io/component: frontend
+        initContainers:
+          - name: wait-for-backend
+            image: busybox:1.36
+            command:
+              - sh
+              - -c
+              - |
+                until wget -q -O- http://fastapi-template.${NAMESPACE}.svc.cluster.local/health; do
+                  echo "Waiting for backend..."
+                  sleep 2
+                done
+                echo "Backend is ready!"
         containers:
           - name: ui
             image: ${runtime.images.frontend.image}:${runtime.images.frontend.tag}
             imagePullPolicy: IfNotPresent
             ports:
-              - containerPort: 5173
+              - containerPort: "5173"
             env:
               - name: NODE_ENV
                 value: development
@@ -544,13 +614,13 @@ deployments:
             readinessProbe:
               httpGet:
                 path: /
-                port: 5173
+                port: "5173"
               initialDelaySeconds: 30
               periodSeconds: 10
             livenessProbe:
               httpGet:
                 path: /
-                port: 5173
+                port: "5173"
               initialDelaySeconds: 60
               periodSeconds: 20
             resources:
@@ -560,13 +630,10 @@ deployments:
               limits:
                 cpu: "1000m"
                 memory: "1Gi"
-            # Note: No securityContext for dev stage - files owned by root in dev image
-            # Production stage has proper non-root user setup
         service:
-          name: react-template
           ports:
             - port: 80
-              containerPort: 5173
+              targetPort: 5173
         ingress:
           ingressClass: traefik
           tls: ${ROOT_DOMAIN}-tls

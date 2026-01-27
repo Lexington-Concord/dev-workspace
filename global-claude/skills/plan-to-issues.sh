@@ -125,11 +125,13 @@ echo "━━━━━━━━━━━━━━━━━━━━━━━━�
 echo ""
 echo "Plan: $PLAN_FILE"
 if [[ -n "$PROJECT" ]]; then
-    echo "Project: $PROJECT"
+    echo "Project: $PROJECT (existing)"
+else
+    echo "Project: Will create new project"
 fi
 if [[ "$DRY_RUN" == "true" ]]; then
     echo "Mode: DRY RUN (no issues will be created)"
 fi
 echo ""
 
-python3 "${PYTHON_ARGS[@]}"
+"${PYTHON_ARGS[@]}"

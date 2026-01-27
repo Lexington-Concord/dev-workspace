@@ -48,6 +48,8 @@
       "Skill(debug-end:*)",
       "Skill(debug-publish)",
       "Skill(debug-publish:*)",
+      "Skill(orchestrate-phase)",
+      "Skill(orchestrate-phase:*)",
       "Skill(remember)",
       "Skill(remember:*)",
       "Skill(recall)",
@@ -68,7 +70,7 @@
       "Bash(echo:*)",
       "Bash(/bin/cp:*)",
       "Bash(~/.claude/scripts/plan_lifecycle.py:*)",
-      "Bash(gh pr create:*)"
+      "Bash(gh repo view:*)"
     ],
     "deny": [
       "Read(//home/matthew/.claude/plans/.handoffs/**)",

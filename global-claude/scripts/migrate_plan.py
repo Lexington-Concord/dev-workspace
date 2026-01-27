@@ -15,6 +15,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 from notion_sanitizer import sanitize_for_notion
 from notion_sync import NotionSyncHelper
 
+# Constants
+REQUEST_TIMEOUT_SECONDS = 30
+
 
 def migrate_plan_to_notion(
     plan_path: str,
@@ -54,20 +57,12 @@ def migrate_plan_to_notion(
     page_payload = {
         "parent": {"database_id": database_id},
         "properties": {
-            "Name": {
-                "title": [{"text": {"content": migration_data["title"][:100]}}]
-            },
+            "Name": {"title": [{"text": {"content": migration_data["title"][:100]}}]},
             "Status": {"select": {"name": "Planning"}},
             "Priority": {"select": {"name": "High"}},
             "Workspace": {"select": {"name": "meta-work"}},
             "Markdown Path": {
-                "rich_text": [
-                    {
-                        "text": {
-                            "content": f"~/.claude/plans/{migration_data['suggested_name']}/main.md"
-                        }
-                    }
-                ]
+                "rich_text": [{"text": {"content": f"~/.claude/plans/{migration_data['suggested_name']}/main.md"}}]
             },
             "Phase": {"select": {"name": "Planning"}},
         },
@@ -77,6 +72,7 @@ def migrate_plan_to_notion(
         "https://api.notion.com/v1/pages",
         headers=headers,
         json=page_payload,
+        timeout=REQUEST_TIMEOUT_SECONDS,
     )
     response.raise_for_status()
     page_data = response.json()
@@ -100,7 +96,7 @@ def migrate_plan_to_notion(
     print(f"\nAdding {len(blocks)} blocks in batches of {batch_size}...")
 
     for i in range(0, len(blocks), batch_size):
-        batch = blocks[i:i + batch_size]
+        batch = blocks[i : i + batch_size]
         batch_num = (i // batch_size) + 1
         total_batches = (len(blocks) + batch_size - 1) // batch_size
 
@@ -110,12 +106,13 @@ def migrate_plan_to_notion(
             f"https://api.notion.com/v1/blocks/{page_id}/children",
             headers=headers,
             json={"children": batch},
+            timeout=REQUEST_TIMEOUT_SECONDS,
         )
         response.raise_for_status()
         total_added += len(batch)
         print("✓")
 
-    print(f"\n✓ Migration complete!")
+    print("\n✓ Migration complete!")
     print(f"  Page URL: {page_url}")
     print(f"  Blocks added: {total_added}")
 
