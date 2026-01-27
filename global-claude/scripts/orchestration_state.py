@@ -85,6 +85,18 @@ class Checkpoint:
 
 
 @dataclass
+class TaskRecord:
+    """Record of a task from the phase issue."""
+
+    index: int
+    description: str
+    completed: bool
+    error: str | None = None
+    started_at: str | None = None
+    completed_at: str | None = None
+
+
+@dataclass
 class OrchestrationState:
     """Complete orchestration state for a phase."""
 
@@ -100,6 +112,11 @@ class OrchestrationState:
     implementation_progress: int = 0  # 0-100 percentage
     tasks_total: int = 0
     tasks_completed: int = 0
+    # Phase 3: Task tracking for implementation stage
+    current_task_index: int = 0  # Index of task currently being executed
+    task_records: list[TaskRecord] = field(default_factory=list)
+    last_checkpoint_at: str | None = None
+    checkpoint_interval_seconds: int = 300  # 5 minutes default
 
     def to_dict(self) -> dict:
         """Convert state to dictionary for JSON serialization."""
@@ -107,6 +124,8 @@ class OrchestrationState:
         data["state"] = self.state.value
         # Convert checkpoints to plain dicts
         data["checkpoints"] = {k: asdict(v) for k, v in self.checkpoints.items()}
+        # Convert task records to plain dicts
+        data["task_records"] = [asdict(t) for t in self.task_records]
         return data
 
     @classmethod
@@ -117,6 +136,9 @@ class OrchestrationState:
         # Convert checkpoint dicts to Checkpoint objects
         if "checkpoints" in data:
             data["checkpoints"] = {k: Checkpoint(**v) for k, v in data["checkpoints"].items()}
+        # Convert task record dicts to TaskRecord objects
+        if "task_records" in data:
+            data["task_records"] = [TaskRecord(**t) for t in data["task_records"]]
         return cls(**data)
 
     def can_transition_to(self, new_state: PhaseState) -> bool:
@@ -179,6 +201,101 @@ class OrchestrationState:
         self.review_cycles += 1
         self.updated = datetime.now(UTC).isoformat()
         return self.review_cycles <= self.max_review_cycles
+
+    def load_tasks(self, tasks: list[dict]) -> None:
+        """Load tasks from parsed issue body.
+
+        Args:
+            tasks: List of dicts with 'description' and 'completed' keys
+        """
+        self.task_records = [
+            TaskRecord(
+                index=i,
+                description=task["description"],
+                completed=task["completed"],
+            )
+            for i, task in enumerate(tasks)
+        ]
+        self.tasks_total = len(tasks)
+        self.tasks_completed = sum(1 for t in self.task_records if t.completed)
+        self._update_progress()
+        self.updated = datetime.now(UTC).isoformat()
+
+    def get_next_incomplete_task(self) -> TaskRecord | None:
+        """Get the next incomplete task.
+
+        Returns:
+            Next TaskRecord to execute, or None if all complete
+        """
+        for task in self.task_records:
+            if not task.completed:
+                return task
+        return None
+
+    def mark_task_started(self, index: int) -> None:
+        """Mark a task as started.
+
+        Args:
+            index: Task index to mark
+        """
+        if 0 <= index < len(self.task_records):
+            self.task_records[index].started_at = datetime.now(UTC).isoformat()
+            self.current_task_index = index
+            self.updated = datetime.now(UTC).isoformat()
+
+    def mark_task_completed(self, index: int) -> None:
+        """Mark a task as completed.
+
+        Args:
+            index: Task index to mark
+        """
+        if 0 <= index < len(self.task_records):
+            self.task_records[index].completed = True
+            self.task_records[index].completed_at = datetime.now(UTC).isoformat()
+            self.tasks_completed = sum(1 for t in self.task_records if t.completed)
+            self._update_progress()
+            self.updated = datetime.now(UTC).isoformat()
+
+    def mark_task_failed(self, index: int, error: str) -> None:
+        """Mark a task as failed with error.
+
+        Args:
+            index: Task index to mark
+            error: Error message describing the failure
+        """
+        if 0 <= index < len(self.task_records):
+            self.task_records[index].error = error
+            self.updated = datetime.now(UTC).isoformat()
+
+    def _update_progress(self) -> None:
+        """Update implementation_progress based on task completion."""
+        if self.tasks_total > 0:
+            self.implementation_progress = int(self.tasks_completed / self.tasks_total * PROGRESS_MAX)
+        else:
+            self.implementation_progress = 0
+
+    def should_checkpoint(self) -> bool:
+        """Check if a checkpoint should be saved based on time elapsed.
+
+        Returns:
+            True if checkpoint_interval_seconds has passed since last checkpoint
+        """
+        if self.last_checkpoint_at is None:
+            return True
+
+        try:
+            last = datetime.fromisoformat(self.last_checkpoint_at.replace("Z", "+00:00"))
+            now = datetime.now(UTC)
+            elapsed = (now - last).total_seconds()
+        except (ValueError, AttributeError):
+            return True
+        else:
+            return elapsed >= self.checkpoint_interval_seconds
+
+    def record_checkpoint(self) -> None:
+        """Record that a checkpoint was saved."""
+        self.last_checkpoint_at = datetime.now(UTC).isoformat()
+        self.updated = datetime.now(UTC).isoformat()
 
 
 def create_initial_state(issue_number: int) -> OrchestrationState:

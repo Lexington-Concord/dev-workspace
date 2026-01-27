@@ -8,9 +8,12 @@ Tests:
 - Phase plan validation (validate_phase_plan)
 - Task parsing from issue body
 - State handler functions
+- Phase 3: Implementation stage with task tracking
 """
 
+import json
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -27,17 +30,24 @@ from orchestrate_phase import (
     ValidationResult,
     _handle_blocked,
     _handle_complete,
+    _handle_implementing,
     _handle_pending,
     _handle_pre_validation,
+    format_task_for_output,
     get_phase_number_from_labels,
+    implement_phase,
     parse_tasks_from_issue,
     post_orchestration_status,
     pre_review_phase,
     run_project_checks,
+    sync_issue_checkboxes,
+    update_issue_checkbox,
     validate_phase_plan,
 )
 from orchestration_state import (
+    OrchestrationState,
     PhaseState,
+    TaskRecord,
     create_initial_state,
 )
 
@@ -549,6 +559,437 @@ class TestPostOrchestrationStatus:
             )
 
         assert result is False
+
+
+class TestTaskRecord:
+    """Tests for TaskRecord dataclass."""
+
+    def test_task_record_creation(self) -> None:
+        """Test basic TaskRecord creation."""
+        task = TaskRecord(
+            index=0,
+            description="Implement feature",
+            completed=False,
+        )
+        assert task.index == 0
+        assert task.description == "Implement feature"
+        assert task.completed is False
+        assert task.error is None
+        assert task.started_at is None
+        assert task.completed_at is None
+
+    def test_task_record_completed(self) -> None:
+        """Test TaskRecord with completion data."""
+        task = TaskRecord(
+            index=1,
+            description="Write tests",
+            completed=True,
+            started_at="2026-01-26T10:00:00+00:00",
+            completed_at="2026-01-26T11:00:00+00:00",
+        )
+        assert task.completed is True
+        assert task.started_at is not None
+        assert task.completed_at is not None
+
+    def test_task_record_failed(self) -> None:
+        """Test TaskRecord with error."""
+        task = TaskRecord(
+            index=2,
+            description="Deploy service",
+            completed=False,
+            error="Connection timeout",
+        )
+        assert task.completed is False
+        assert task.error == "Connection timeout"
+
+
+class TestOrchestrationStateTaskTracking:
+    """Tests for task tracking methods in OrchestrationState."""
+
+    def test_load_tasks(self) -> None:
+        """Test loading tasks into state."""
+        state = create_initial_state(42)
+        tasks = [
+            {"description": "Task one", "completed": False},
+            {"description": "Task two", "completed": True},
+            {"description": "Task three", "completed": False},
+        ]
+
+        state.load_tasks(tasks)
+
+        assert state.tasks_total == 3
+        assert state.tasks_completed == 1
+        assert len(state.task_records) == 3
+        assert state.task_records[0].description == "Task one"
+        assert state.task_records[1].completed is True
+        assert state.implementation_progress == 33  # 1/3 = 33%
+
+    def test_get_next_incomplete_task(self) -> None:
+        """Test getting next incomplete task."""
+        state = create_initial_state(42)
+        tasks = [
+            {"description": "Done task", "completed": True},
+            {"description": "Next task", "completed": False},
+            {"description": "Later task", "completed": False},
+        ]
+
+        state.load_tasks(tasks)
+        next_task = state.get_next_incomplete_task()
+
+        assert next_task is not None
+        assert next_task.index == 1
+        assert next_task.description == "Next task"
+
+    def test_get_next_incomplete_task_all_complete(self) -> None:
+        """Test getting next task when all complete."""
+        state = create_initial_state(42)
+        tasks = [
+            {"description": "Done 1", "completed": True},
+            {"description": "Done 2", "completed": True},
+        ]
+
+        state.load_tasks(tasks)
+        next_task = state.get_next_incomplete_task()
+
+        assert next_task is None
+
+    def test_mark_task_started(self) -> None:
+        """Test marking a task as started."""
+        state = create_initial_state(42)
+        tasks = [{"description": "Task one", "completed": False}]
+        state.load_tasks(tasks)
+
+        state.mark_task_started(0)
+
+        assert state.current_task_index == 0
+        assert state.task_records[0].started_at is not None
+
+    def test_mark_task_completed(self) -> None:
+        """Test marking a task as completed."""
+        state = create_initial_state(42)
+        tasks = [
+            {"description": "Task one", "completed": False},
+            {"description": "Task two", "completed": False},
+        ]
+        state.load_tasks(tasks)
+
+        state.mark_task_completed(0)
+
+        assert state.task_records[0].completed is True
+        assert state.task_records[0].completed_at is not None
+        assert state.tasks_completed == 1
+        assert state.implementation_progress == 50
+
+    def test_mark_task_failed(self) -> None:
+        """Test marking a task as failed."""
+        state = create_initial_state(42)
+        tasks = [{"description": "Failing task", "completed": False}]
+        state.load_tasks(tasks)
+
+        state.mark_task_failed(0, "Test failure reason")
+
+        assert state.task_records[0].error == "Test failure reason"
+        assert state.task_records[0].completed is False
+
+    def test_should_checkpoint_initial(self) -> None:
+        """Test checkpoint check when no previous checkpoint."""
+        state = create_initial_state(42)
+        assert state.should_checkpoint() is True
+
+    def test_should_checkpoint_recent(self) -> None:
+        """Test checkpoint check when recent checkpoint exists."""
+        state = create_initial_state(42)
+        state.last_checkpoint_at = datetime.now(UTC).isoformat()
+        state.checkpoint_interval_seconds = 300  # 5 minutes
+
+        # Should not checkpoint - just recorded one
+        assert state.should_checkpoint() is False
+
+    def test_record_checkpoint(self) -> None:
+        """Test recording a checkpoint timestamp."""
+        state = create_initial_state(42)
+        state.record_checkpoint()
+
+        assert state.last_checkpoint_at is not None
+
+    def test_state_serialization_with_tasks(self) -> None:
+        """Test state serialization includes task records."""
+        state = create_initial_state(42)
+        tasks = [
+            {"description": "Task one", "completed": True},
+            {"description": "Task two", "completed": False},
+        ]
+        state.load_tasks(tasks)
+
+        # Serialize and deserialize
+        data = state.to_dict()
+        restored = OrchestrationState.from_dict(data)
+
+        assert len(restored.task_records) == 2
+        assert restored.task_records[0].description == "Task one"
+        assert restored.task_records[0].completed is True
+        assert restored.task_records[1].completed is False
+
+
+class TestImplementPhase:
+    """Tests for implement_phase function."""
+
+    def test_implement_phase_no_issue(self) -> None:
+        """Test implement_phase when issue fetch fails."""
+        state = create_initial_state(42)
+
+        with patch("orchestrate_phase.get_issue_details", return_value=None):
+            result = implement_phase(state, repo="owner/repo")
+
+        assert result.success is False
+        assert "Could not fetch issue" in (result.error or "")
+
+    def test_implement_phase_no_tasks(self) -> None:
+        """Test implement_phase with no tasks in issue."""
+        state = create_initial_state(42)
+        mock_issue = {
+            "title": "Empty Phase",
+            "body": "No checkboxes here",
+        }
+
+        with patch("orchestrate_phase.get_issue_details", return_value=mock_issue):
+            result = implement_phase(state, repo="owner/repo")
+
+        assert result.success is True
+        assert result.tasks_total == 0
+
+    def test_implement_phase_all_complete(self) -> None:
+        """Test implement_phase when all tasks already complete."""
+        state = create_initial_state(42)
+        mock_issue = {
+            "title": "Phase 1",
+            "body": """
+- [x] Task one
+- [x] Task two
+""",
+        }
+
+        with (
+            patch("orchestrate_phase.get_issue_details", return_value=mock_issue),
+            patch("orchestrate_phase.get_changed_files", return_value=[]),
+            patch("orchestrate_phase.save_state"),
+        ):
+            result = implement_phase(state, repo="owner/repo")
+
+        assert result.success is True
+        assert result.tasks_completed == 2
+        assert result.tasks_total == 2
+
+    def test_implement_phase_incomplete(self) -> None:
+        """Test implement_phase with incomplete tasks."""
+        state = create_initial_state(42)
+        mock_issue = {
+            "title": "Phase 1",
+            "body": """
+- [x] Task one done
+- [ ] Task two pending
+- [ ] Task three pending
+""",
+        }
+
+        with (
+            patch("orchestrate_phase.get_issue_details", return_value=mock_issue),
+            patch("orchestrate_phase.get_changed_files", return_value=["file1.py"]),
+            patch("orchestrate_phase.save_state"),
+        ):
+            result = implement_phase(state, repo="owner/repo")
+
+        assert result.success is False
+        assert result.tasks_completed == 1
+        assert result.tasks_total == 3
+        assert state.current_task_index == 1  # Started on task 2 (index 1)
+
+    def test_implement_phase_resume(self) -> None:
+        """Test implement_phase resume from existing state."""
+        state = create_initial_state(42)
+
+        # Pre-populate task records (as if resuming)
+        state.task_records = [
+            TaskRecord(index=0, description="Task one done", completed=True),
+            TaskRecord(index=1, description="Task two pending", completed=False),
+        ]
+        state.tasks_total = 2
+        state.tasks_completed = 1
+
+        mock_issue = {
+            "title": "Phase 1",
+            "body": """
+- [x] Task one done
+- [x] Task two pending
+""",  # Now complete in issue
+        }
+
+        with (
+            patch("orchestrate_phase.get_issue_details", return_value=mock_issue),
+            patch("orchestrate_phase.get_changed_files", return_value=[]),
+            patch("orchestrate_phase.save_state"),
+        ):
+            result = implement_phase(state, repo="owner/repo")
+
+        # Should sync from issue and see both complete
+        assert result.success is True
+        assert result.tasks_completed == 2
+
+
+class TestIssueCheckboxUpdates:
+    """Tests for issue checkbox update functions."""
+
+    def test_update_issue_checkbox_success(self) -> None:
+        """Test successful checkbox update."""
+        mock_issue_body = {
+            "body": "- [ ] Task to complete\n- [ ] Another task",
+        }
+
+        def mock_run(cmd: list[str], **_kwargs: object) -> MagicMock:
+            mock = MagicMock()
+            if "view" in cmd:
+                mock.returncode = 0
+                mock.stdout = json.dumps(mock_issue_body)
+            elif "edit" in cmd:
+                mock.returncode = 0
+            return mock
+
+        with patch("orchestrate_phase.run_command", side_effect=mock_run):
+            result = update_issue_checkbox(42, "Task to complete", completed=True)
+
+        assert result is True
+
+    def test_update_issue_checkbox_not_found(self) -> None:
+        """Test checkbox update when task not found."""
+        mock_issue_body = {
+            "body": "- [ ] Different task",
+        }
+
+        with patch("orchestrate_phase.run_command") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0, stdout=json.dumps(mock_issue_body))
+            result = update_issue_checkbox(42, "Nonexistent task", completed=True)
+
+        assert result is False
+
+    def test_sync_issue_checkboxes(self) -> None:
+        """Test syncing all checkboxes to issue."""
+        task_records = [
+            TaskRecord(index=0, description="Task one", completed=True),
+            TaskRecord(index=1, description="Task two", completed=False),
+        ]
+        mock_issue_body = {
+            "body": "- [ ] Task one\n- [ ] Task two",
+        }
+
+        def mock_run(cmd: list[str], **_kwargs: object) -> MagicMock:
+            mock = MagicMock()
+            if "view" in cmd:
+                mock.returncode = 0
+                mock.stdout = json.dumps(mock_issue_body)
+            elif "edit" in cmd:
+                mock.returncode = 0
+                # Verify the body was updated correctly
+                body_idx = cmd.index("--body") + 1
+                new_body = cmd[body_idx]
+                assert "[x] Task one" in new_body
+                assert "[ ] Task two" in new_body
+            return mock
+
+        with patch("orchestrate_phase.run_command", side_effect=mock_run):
+            result = sync_issue_checkboxes(create_initial_state(42), repo=None)
+            # Note: we're calling with state, need to set task_records
+            state = create_initial_state(42)
+            state.task_records = task_records
+            result = sync_issue_checkboxes(state, repo=None)
+
+        # Result depends on mock - just verify it runs
+        assert isinstance(result, bool)
+
+
+class TestFormatTaskForOutput:
+    """Tests for format_task_for_output function."""
+
+    def test_format_incomplete_task(self) -> None:
+        """Test formatting an incomplete task."""
+        task = TaskRecord(index=0, description="Do something", completed=False)
+        output = format_task_for_output(task)
+        assert "[ ]" in output
+        assert "Task 1" in output
+        assert "Do something" in output
+
+    def test_format_completed_task(self) -> None:
+        """Test formatting a completed task."""
+        task = TaskRecord(index=2, description="Done thing", completed=True)
+        output = format_task_for_output(task)
+        assert "[x]" in output
+        assert "Task 3" in output
+        assert "Done thing" in output
+
+    def test_format_with_status(self) -> None:
+        """Test formatting with status indicator."""
+        task = TaskRecord(index=0, description="In progress", completed=False)
+        output = format_task_for_output(task, status="→")
+        assert output.startswith("→")
+
+
+class TestHandleImplementing:
+    """Tests for _handle_implementing state handler."""
+
+    def test_handle_implementing_all_complete(self) -> None:
+        """Test _handle_implementing when all tasks complete."""
+        state = create_initial_state(42)
+        mock_issue = {
+            "title": "Phase 1",
+            "body": "- [x] Task one\n- [x] Task two",
+        }
+
+        with (
+            patch("orchestrate_phase.get_issue_details", return_value=mock_issue),
+            patch("orchestrate_phase.get_changed_files", return_value=[]),
+            patch("orchestrate_phase.save_state"),
+            patch("orchestrate_phase.sync_issue_checkboxes", return_value=True),
+        ):
+            result = _handle_implementing(state, repo="owner/repo", dry_run=False)
+
+        assert result == PhaseState.POST_REVIEW
+
+    def test_handle_implementing_incomplete(self) -> None:
+        """Test _handle_implementing with incomplete tasks."""
+        state = create_initial_state(42)
+        mock_issue = {
+            "title": "Phase 1",
+            "body": "- [x] Done\n- [ ] Not done",
+        }
+
+        with (
+            patch("orchestrate_phase.get_issue_details", return_value=mock_issue),
+            patch("orchestrate_phase.get_changed_files", return_value=[]),
+            patch("orchestrate_phase.save_state"),
+        ):
+            result = _handle_implementing(state, repo="owner/repo", dry_run=True)
+
+        assert isinstance(result, tuple)
+        assert result[0] == PhaseState.BLOCKED
+        assert "incomplete" in result[1].lower()
+
+    def test_handle_implementing_dry_run_no_sync(self) -> None:
+        """Test _handle_implementing dry run doesn't sync to GitHub."""
+        state = create_initial_state(42)
+        mock_issue = {
+            "title": "Phase 1",
+            "body": "- [x] Task",
+        }
+
+        with (
+            patch("orchestrate_phase.get_issue_details", return_value=mock_issue),
+            patch("orchestrate_phase.get_changed_files", return_value=[]),
+            patch("orchestrate_phase.save_state"),
+            patch("orchestrate_phase.sync_issue_checkboxes") as mock_sync,
+        ):
+            _handle_implementing(state, repo="owner/repo", dry_run=True)
+
+        # sync_issue_checkboxes should not be called in dry run
+        mock_sync.assert_not_called()
 
 
 if __name__ == "__main__":

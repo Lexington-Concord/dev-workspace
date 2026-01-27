@@ -35,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from orchestration_state import (
     OrchestrationState,
     PhaseState,
+    TaskRecord,
     create_initial_state,
     delete_state_locally,
     load_state,
@@ -154,6 +155,162 @@ def parse_tasks_from_issue(body: str) -> list[dict]:
             description = match.group(2).strip()
             tasks.append({"description": description, "completed": completed})
     return tasks
+
+
+def update_issue_checkbox(
+    issue_number: int,
+    task_description: str,
+    completed: bool,
+    repo: str | None = None,
+) -> bool:
+    """Update a single task checkbox in the issue body.
+
+    Uses regex replacement to find the task by description and update its checkbox.
+
+    Args:
+        issue_number: GitHub issue number
+        task_description: The task description to find
+        completed: Whether to mark as completed (True) or incomplete (False)
+        repo: Optional repo in owner/repo format
+
+    Returns:
+        True if updated successfully, False otherwise
+    """
+    # Fetch current issue body
+    args = ["gh", "issue", "view", str(issue_number), "--json", "body"]
+    if repo:
+        args.extend(["--repo", repo])
+
+    result = run_command(args)
+    if result.returncode != 0:
+        logging.error(f"Failed to fetch issue body: {result.stderr}")
+        return False
+
+    try:
+        data = json.loads(result.stdout)
+        body = data.get("body", "")
+    except json.JSONDecodeError:
+        logging.exception("Failed to parse issue JSON")
+        return False
+
+    # Escape special regex characters in the task description
+    escaped_desc = re.escape(task_description)
+
+    # Build pattern to match the checkbox line
+    # Match: optional whitespace, bullet, checkbox, task description
+    pattern = rf"^(\s*[-*+]\s+\[)([xX ])(\]\s+{escaped_desc})$"
+
+    # Determine new checkbox state
+    new_state = "x" if completed else " "
+
+    # Replace the checkbox state
+    new_body, count = re.subn(
+        pattern,
+        rf"\g<1>{new_state}\g<3>",
+        body,
+        flags=re.MULTILINE,
+    )
+
+    if count == 0:
+        logging.warning(f"Task not found in issue body: {task_description[:50]}...")
+        return False
+
+    # Update the issue
+    args = ["gh", "issue", "edit", str(issue_number), "--body", new_body]
+    if repo:
+        args.extend(["--repo", repo])
+
+    result = run_command(args)
+    if result.returncode != 0:
+        logging.error(f"Failed to update issue: {result.stderr}")
+        return False
+
+    logging.debug(f"Updated checkbox for task: {task_description[:50]}...")
+    return True
+
+
+def update_all_issue_checkboxes(
+    issue_number: int,
+    task_records: list[TaskRecord],
+    repo: str | None = None,
+) -> bool:
+    """Update all task checkboxes in the issue body based on task records.
+
+    More efficient than updating one at a time - does a single issue edit.
+
+    Args:
+        issue_number: GitHub issue number
+        task_records: List of TaskRecord objects with completion status
+        repo: Optional repo in owner/repo format
+
+    Returns:
+        True if updated successfully, False otherwise
+    """
+    # Fetch current issue body
+    args = ["gh", "issue", "view", str(issue_number), "--json", "body"]
+    if repo:
+        args.extend(["--repo", repo])
+
+    result = run_command(args)
+    if result.returncode != 0:
+        logging.error(f"Failed to fetch issue body: {result.stderr}")
+        return False
+
+    try:
+        data = json.loads(result.stdout)
+        body = data.get("body", "")
+    except json.JSONDecodeError:
+        logging.exception("Failed to parse issue JSON")
+        return False
+
+    # Build a map of description -> completed status
+    completion_map = {task.description: task.completed for task in task_records}
+
+    # Process each line, updating checkboxes
+    new_lines = []
+    for line in body.split("\n"):
+        updated_line = line
+        match = re.match(r"^(\s*[-*+]\s+\[)([xX ])(\]\s+)(.+)$", line)
+        if match:
+            prefix = match.group(1)
+            suffix = match.group(3)
+            description = match.group(4).strip()
+
+            if description in completion_map:
+                new_state = "x" if completion_map[description] else " "
+                updated_line = f"{prefix}{new_state}{suffix}{description}"
+
+        new_lines.append(updated_line)
+
+    new_body = "\n".join(new_lines)
+
+    # Update the issue
+    args = ["gh", "issue", "edit", str(issue_number), "--body", new_body]
+    if repo:
+        args.extend(["--repo", repo])
+
+    result = run_command(args)
+    if result.returncode != 0:
+        logging.error(f"Failed to update issue: {result.stderr}")
+        return False
+
+    logging.info(f"Updated {len(task_records)} task checkboxes in issue #{issue_number}")
+    return True
+
+
+def format_task_for_output(task: TaskRecord, status: str = "") -> str:
+    """Format a task for terminal output.
+
+    Args:
+        task: The TaskRecord to format
+        status: Optional status indicator (e.g., "→", "✓", "✗")
+
+    Returns:
+        Formatted string for display
+    """
+    checkbox = "[x]" if task.completed else "[ ]"
+    prefix = f"{status} " if status else ""
+    return f"{prefix}{checkbox} Task {task.index + 1}: {task.description}"
 
 
 def post_orchestration_status(
@@ -523,18 +680,106 @@ def pre_review_phase(state: OrchestrationState, repo: str | None = None) -> Revi
 # --- Implementation Stage ---
 
 
-def implement_phase(state: OrchestrationState, repo: str | None = None) -> ImplementationResult:
-    """Execute phase implementation.
+def get_changed_files() -> list[str]:
+    """Get list of files changed since last commit.
 
-    Loads tasks from issue and executes them via TodoWrite integration.
+    Returns:
+        List of changed file paths
+    """
+    result = run_command(["git", "diff", "--name-only", "HEAD"])
+    if result.returncode != 0:
+        return []
+    return [f for f in result.stdout.strip().split("\n") if f]
+
+
+def output_task_list(state: OrchestrationState) -> None:
+    """Output the task list for visibility.
+
+    This displays tasks in a format that's easy to read in the terminal
+    and could be picked up by Claude Code's TodoWrite system.
+
+    Args:
+        state: Current orchestration state with task_records
+    """
+    if not state.task_records:
+        return
+
+    print("\n" + "=" * 50)
+    print(f"PHASE #{state.issue_number} TASKS")
+    print("=" * 50)
+
+    for task in state.task_records:
+        status = ""
+        if task.completed:
+            status = "✓"
+        elif task.index == state.current_task_index and task.started_at:
+            status = "→"
+
+        print(format_task_for_output(task, status))
+
+    completed = sum(1 for t in state.task_records if t.completed)
+    print("-" * 50)
+    print(f"Progress: {completed}/{len(state.task_records)} ({state.implementation_progress}%)")
+    print("=" * 50 + "\n")
+
+
+def save_implementation_checkpoint(
+    state: OrchestrationState,
+    repo: str | None,
+    force: bool = False,
+) -> None:
+    """Save a checkpoint during implementation if enough time has passed.
 
     Args:
         state: Current orchestration state
         repo: Optional repo in owner/repo format
+        force: If True, save regardless of time elapsed
+    """
+    if force or state.should_checkpoint():
+        state.record_checkpoint()
+        state.add_checkpoint(
+            "implementation",
+            passed=state.tasks_completed == state.tasks_total,
+            details={
+                "tasks_completed": state.tasks_completed,
+                "tasks_total": state.tasks_total,
+                "current_task_index": state.current_task_index,
+            },
+        )
+        save_state(state, repo)
+        logging.debug(f"Saved checkpoint: {state.tasks_completed}/{state.tasks_total} tasks")
+
+
+def implement_phase(
+    state: OrchestrationState,
+    repo: str | None = None,
+    simulate_execution: bool = True,
+) -> ImplementationResult:
+    """Execute phase implementation.
+
+    Loads tasks from issue, tracks progress, updates checkboxes, and manages
+    checkpoints for resume capability.
+
+    In simulation mode (default), this:
+    - Loads and displays tasks
+    - Tracks which tasks are complete based on issue checkboxes
+    - Provides resume capability if interrupted
+
+    In execution mode (when integrated with Claude Code):
+    - Would dispatch tasks to appropriate agents
+    - Monitor execution and update checkboxes on completion
+
+    Args:
+        state: Current orchestration state
+        repo: Optional repo in owner/repo format
+        simulate_execution: If True, don't actually execute tasks (default)
+            The orchestration system reports status and lets the user/Claude
+            execute tasks manually or via agents.
 
     Returns:
         ImplementationResult with success status and progress
     """
+    # Fetch issue details
     issue = get_issue_details(state.issue_number, repo)
     if not issue:
         return ImplementationResult(
@@ -545,25 +790,117 @@ def implement_phase(state: OrchestrationState, repo: str | None = None) -> Imple
             error="Could not fetch issue details",
         )
 
-    tasks = parse_tasks_from_issue(issue.get("body", ""))
-    tasks_total = len(tasks)
-    tasks_completed = sum(1 for t in tasks if t["completed"])
+    issue_title = issue.get("title", f"Phase #{state.issue_number}")
+    body = issue.get("body", "")
+    tasks = parse_tasks_from_issue(body)
 
-    # Placeholder: In full implementation, this would:
-    # 1. Add incomplete tasks to TodoWrite
-    # 2. Execute each task
-    # 3. Update issue checkboxes
-    # 4. Track progress with checkpoints
+    if not tasks:
+        logging.warning("No tasks found in phase issue")
+        return ImplementationResult(
+            success=True,  # No tasks = nothing to do = success
+            tasks_completed=0,
+            tasks_total=0,
+            files_changed=[],
+        )
 
-    logging.info(f"Implementation stage: {tasks_completed}/{tasks_total} tasks complete")
+    # Load tasks into state (or update from existing)
+    if not state.task_records:
+        # Fresh start - load tasks from issue
+        state.load_tasks(tasks)
+        logging.info(f"Loaded {state.tasks_total} tasks for: {issue_title}")
+    else:
+        # Resuming - sync with current issue state
+        # Update completion status from issue (in case user manually checked items)
+        task_completion = {t["description"]: t["completed"] for t in tasks}
+        for task_record in state.task_records:
+            is_in_issue = task_record.description in task_completion
+            is_newly_complete = is_in_issue and task_completion[task_record.description] and not task_record.completed
+            if is_newly_complete:
+                task_record.completed = True
+                task_record.completed_at = datetime.now(UTC).isoformat()
+                logging.info(f"Task marked complete (synced from issue): {task_record.description[:40]}...")
 
-    # For now, just report current state
-    # TODO: Implement actual task execution
+        state.tasks_completed = sum(1 for t in state.task_records if t.completed)
+        state._update_progress()
+        logging.info(f"Resumed with {state.tasks_completed}/{state.tasks_total} tasks already complete")
+
+    # Display current task list
+    output_task_list(state)
+
+    # Save initial checkpoint
+    save_implementation_checkpoint(state, repo, force=True)
+
+    # Check if all tasks are already complete
+    if state.tasks_completed == state.tasks_total:
+        logging.info("All tasks complete")
+        return ImplementationResult(
+            success=True,
+            tasks_completed=state.tasks_completed,
+            tasks_total=state.tasks_total,
+            files_changed=get_changed_files(),
+        )
+
+    # In simulation mode, we report incomplete tasks and let user/Claude handle execution
+    if simulate_execution:
+        next_task = state.get_next_incomplete_task()
+        if next_task:
+            logging.info(f"Next task to complete: {next_task.description}")
+
+            # Output guidance for the user/Claude
+            print("\n" + "-" * 50)
+            print("IMPLEMENTATION GUIDANCE")
+            print("-" * 50)
+            print(f"Next task: {next_task.description}")
+            print()
+            print("To mark a task complete:")
+            print("  1. Complete the task implementation")
+            print("  2. Check the box in the GitHub issue, OR")
+            print(f"  3. Resume orchestration: /orchestrate-phase {state.issue_number} --resume")
+            print("-" * 50 + "\n")
+
+            # Mark task as started for tracking
+            state.mark_task_started(next_task.index)
+            save_implementation_checkpoint(state, repo, force=True)
+
+        # Return incomplete status - orchestration will block
+        return ImplementationResult(
+            success=False,
+            tasks_completed=state.tasks_completed,
+            tasks_total=state.tasks_total,
+            files_changed=get_changed_files(),
+            error=f"Implementation in progress: {state.tasks_completed}/{state.tasks_total} tasks complete",
+        )
+
+    # Non-simulation mode would go here (future: agent dispatch)
+    # For now, this path is not used
     return ImplementationResult(
-        success=tasks_completed == tasks_total,
-        tasks_completed=tasks_completed,
-        tasks_total=tasks_total,
-        files_changed=[],  # Will be populated by git diff
+        success=state.tasks_completed == state.tasks_total,
+        tasks_completed=state.tasks_completed,
+        tasks_total=state.tasks_total,
+        files_changed=get_changed_files(),
+    )
+
+
+def sync_issue_checkboxes(state: OrchestrationState, repo: str | None = None) -> bool:
+    """Sync task completion status back to the GitHub issue.
+
+    Called after implementation to update the issue checkboxes to match
+    the orchestration state.
+
+    Args:
+        state: Current orchestration state with task_records
+        repo: Optional repo in owner/repo format
+
+    Returns:
+        True if sync successful, False otherwise
+    """
+    if not state.task_records:
+        return True
+
+    return update_all_issue_checkboxes(
+        state.issue_number,
+        state.task_records,
+        repo,
     )
 
 
@@ -790,31 +1127,48 @@ def _handle_pre_review(
 def _handle_implementing(
     state: OrchestrationState,
     repo: str | None,
-    _dry_run: bool,
+    dry_run: bool,
 ) -> PhaseState | tuple[PhaseState, str]:
     """Handle IMPLEMENTING state - execute phase tasks."""
     logging.info("=== Implementation Stage ===")
-    result = implement_phase(state, repo)
-    state.tasks_total = result.tasks_total
-    state.tasks_completed = result.tasks_completed
-    state.implementation_progress = (
-        int(result.tasks_completed / result.tasks_total * 100) if result.tasks_total > 0 else 0
-    )
+
+    # Run implementation (simulation mode - reports status, doesn't execute)
+    result = implement_phase(state, repo, simulate_execution=True)
+
+    # State is updated by implement_phase, but sync key fields
     state.add_checkpoint(
         "implementation",
         result.success,
         details={
             "tasks_completed": result.tasks_completed,
             "tasks_total": result.tasks_total,
+            "current_task_index": state.current_task_index,
+            "files_changed": result.files_changed,
         },
     )
 
     if result.success:
         logging.info("Implementation complete")
+
+        # Sync checkboxes back to GitHub issue (unless dry run)
+        if not dry_run:
+            sync_issue_checkboxes(state, repo)
+
         return PhaseState.POST_REVIEW
 
+    # Not all tasks complete - report status and block
     logging.info(f"Implementation in progress: {result.tasks_completed}/{result.tasks_total}")
-    blocked_reason = f"Implementation incomplete: {result.tasks_completed}/{result.tasks_total} tasks done"
+
+    # Build informative blocked reason
+    next_task = state.get_next_incomplete_task()
+    if next_task:
+        blocked_reason = (
+            f"Implementation incomplete: {result.tasks_completed}/{result.tasks_total} tasks done\n\n"
+            f"**Next task:** {next_task.description}"
+        )
+    else:
+        blocked_reason = f"Implementation incomplete: {result.tasks_completed}/{result.tasks_total} tasks done"
+
     return PhaseState.BLOCKED, blocked_reason
 
 
