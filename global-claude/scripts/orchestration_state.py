@@ -218,7 +218,7 @@ class OrchestrationState:
         ]
         self.tasks_total = len(tasks)
         self.tasks_completed = sum(1 for t in self.task_records if t.completed)
-        self._update_progress()
+        self.update_progress()
         self.updated = datetime.now(UTC).isoformat()
 
     def get_next_incomplete_task(self) -> TaskRecord | None:
@@ -253,7 +253,7 @@ class OrchestrationState:
             self.task_records[index].completed = True
             self.task_records[index].completed_at = datetime.now(UTC).isoformat()
             self.tasks_completed = sum(1 for t in self.task_records if t.completed)
-            self._update_progress()
+            self.update_progress()
             self.updated = datetime.now(UTC).isoformat()
 
     def mark_task_failed(self, index: int, error: str) -> None:
@@ -267,7 +267,7 @@ class OrchestrationState:
             self.task_records[index].error = error
             self.updated = datetime.now(UTC).isoformat()
 
-    def _update_progress(self) -> None:
+    def update_progress(self) -> None:
         """Update implementation_progress based on task completion."""
         if self.tasks_total > 0:
             self.implementation_progress = int(self.tasks_completed / self.tasks_total * PROGRESS_MAX)
@@ -617,7 +617,7 @@ class StateValidationError(Exception):
 
 
 @dataclass
-class ValidationResult:
+class StateValidationResult:
     """Result of state validation."""
 
     valid: bool
@@ -691,7 +691,7 @@ def _validate_state_consistency(state: OrchestrationState, warnings: list[str]) 
             warnings.append("IMPLEMENTING state but no pre_review checkpoint")
 
 
-def validate_state(state: OrchestrationState) -> ValidationResult:
+def validate_state(state: OrchestrationState) -> StateValidationResult:
     """Validate orchestration state for consistency and correctness.
 
     Checks:
@@ -705,7 +705,7 @@ def validate_state(state: OrchestrationState) -> ValidationResult:
         state: The state to validate
 
     Returns:
-        ValidationResult with errors and warnings
+        StateValidationResult with errors and warnings
     """
     errors: list[str] = []
     warnings: list[str] = []
@@ -718,7 +718,7 @@ def validate_state(state: OrchestrationState) -> ValidationResult:
     _validate_checkpoints(state, errors, warnings)
     _validate_state_consistency(state, warnings)
 
-    return ValidationResult(
+    return StateValidationResult(
         valid=len(errors) == 0,
         errors=errors,
         warnings=warnings,
@@ -727,7 +727,7 @@ def validate_state(state: OrchestrationState) -> ValidationResult:
     )
 
 
-def _recover_timestamps(state: OrchestrationState, validation: ValidationResult, now: str) -> bool:
+def _recover_timestamps(state: OrchestrationState, validation: StateValidationResult, now: str) -> bool:
     """Fix invalid timestamps. Returns True if any recovery made."""
     recovered = False
     for error in validation.errors:
@@ -779,7 +779,7 @@ def _recover_review_cycles(state: OrchestrationState) -> bool:
     return False
 
 
-def recover_state(state: OrchestrationState, validation: ValidationResult) -> OrchestrationState:
+def recover_state(state: OrchestrationState, validation: StateValidationResult) -> OrchestrationState:
     """Attempt to recover a state with validation errors.
 
     Recovery strategies:
@@ -819,7 +819,7 @@ def load_and_validate_state(
     issue_number: int,
     repo: str | None = None,
     auto_recover: bool = True,
-) -> tuple[OrchestrationState | None, ValidationResult | None]:
+) -> tuple[OrchestrationState | None, StateValidationResult | None]:
     """Load state and validate it.
 
     Args:

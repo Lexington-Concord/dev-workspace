@@ -61,6 +61,88 @@ class ValidationResult:
 
 
 @dataclass
+class ReviewFinding:
+    """A single code review finding."""
+
+    severity: str  # "critical", "major", "low"
+    title: str
+    file_path: str | None
+    line_number: int | None
+    problem: str
+    impact: str | None
+    fix: str | None
+
+    def is_auto_fixable(self) -> bool:
+        """Check if this finding can be auto-fixed.
+
+        Auto-fixable findings are typically:
+        - Linting violations (ruff can fix)
+        - Simple formatting issues
+        - Type annotation additions
+        """
+        auto_fix_keywords = [
+            "ruff",
+            "lint",
+            "format",
+            "import",
+            "unused",
+            "whitespace",
+            "trailing",
+        ]
+        problem_lower = self.problem.lower()
+        return any(kw in problem_lower for kw in auto_fix_keywords)
+
+
+@dataclass
+class ReviewReport:
+    """Structured code review report with parsed findings."""
+
+    findings: list[ReviewFinding]
+    files_reviewed: int
+    tests_passing: int | None
+    tests_total: int | None
+    ruff_status: str | None  # "pass", "fail", or None
+    mypy_status: str | None  # "pass", "fail", or None
+    overall_status: str  # "BLOCKED", "NEEDS_CHANGES", "READY"
+    raw_text: str
+
+    @property
+    def findings_critical(self) -> int:
+        """Count of critical findings."""
+        return sum(1 for f in self.findings if f.severity == "critical")
+
+    @property
+    def findings_major(self) -> int:
+        """Count of major findings."""
+        return sum(1 for f in self.findings if f.severity == "major")
+
+    @property
+    def findings_low(self) -> int:
+        """Count of low-priority findings."""
+        return sum(1 for f in self.findings if f.severity == "low")
+
+    @property
+    def total_findings(self) -> int:
+        """Total count of all findings."""
+        return len(self.findings)
+
+    @property
+    def auto_fixable_count(self) -> int:
+        """Count of findings that can be auto-fixed."""
+        return sum(1 for f in self.findings if f.is_auto_fixable())
+
+    def to_review_result(self) -> "ReviewResult":
+        """Convert to legacy ReviewResult for compatibility."""
+        return ReviewResult(
+            approved=self.overall_status == "READY",
+            findings_critical=self.findings_critical,
+            findings_major=self.findings_major,
+            findings_low=self.findings_low,
+            findings_text=self.raw_text,
+        )
+
+
+@dataclass
 class ReviewResult:
     """Result of a code review."""
 
@@ -83,6 +165,234 @@ class ImplementationResult:
     error: str | None = None
 
 
+# --- Review Report Parsing ---
+
+
+def parse_review_finding(section_text: str, severity: str) -> ReviewFinding | None:
+    """Parse a single finding from a review section.
+
+    Expected format:
+    #### [Issue Title]
+    - **File**: `path/to/file.py:123`
+    - **Problem**: [What is wrong]
+    - **Impact**: [Why it matters]
+    - **Fix**: [Specific action]
+
+    Args:
+        section_text: The text of the finding section
+        severity: The severity level ("critical", "major", "low")
+
+    Returns:
+        ReviewFinding or None if parsing fails
+    """
+    title_match = re.search(r"^####\s+(.+)$", section_text, re.MULTILINE)
+    if not title_match:
+        return None
+
+    title = title_match.group(1).strip()
+
+    # Extract file path and line number
+    file_path = None
+    line_number = None
+    file_match = re.search(r"\*\*File\*\*:\s*`([^`]+)`", section_text)
+    if file_match:
+        file_str = file_match.group(1)
+        if ":" in file_str:
+            parts = file_str.rsplit(":", 1)
+            file_path = parts[0]
+            try:
+                line_number = int(parts[1])
+            except ValueError:
+                file_path = file_str
+        else:
+            file_path = file_str
+
+    # Extract problem
+    problem_match = re.search(r"\*\*Problem\*\*:\s*(.+?)(?=\n-|\n\n|\Z)", section_text, re.DOTALL)
+    problem = problem_match.group(1).strip() if problem_match else title
+
+    # Extract impact (optional)
+    impact_match = re.search(r"\*\*Impact\*\*:\s*(.+?)(?=\n-|\n\n|\Z)", section_text, re.DOTALL)
+    impact = impact_match.group(1).strip() if impact_match else None
+
+    # Extract fix (optional)
+    fix_match = re.search(r"\*\*Fix\*\*:\s*(.+?)(?=\n-|\n\n|\Z)", section_text, re.DOTALL)
+    fix = fix_match.group(1).strip() if fix_match else None
+
+    return ReviewFinding(
+        severity=severity,
+        title=title,
+        file_path=file_path,
+        line_number=line_number,
+        problem=problem,
+        impact=impact,
+        fix=fix,
+    )
+
+
+def _parse_findings_section(section_text: str, severity: str) -> list[ReviewFinding]:
+    """Parse findings from a severity section.
+
+    Args:
+        section_text: The text content of the section
+        severity: The severity level ("critical", "major", "low")
+
+    Returns:
+        List of ReviewFinding objects
+    """
+    findings: list[ReviewFinding] = []
+    finding_sections = re.split(r"(?=^####\s+)", section_text, flags=re.MULTILINE)
+    for section in finding_sections:
+        if section.strip():
+            finding = parse_review_finding(section, severity)
+            if finding:
+                findings.append(finding)
+    return findings
+
+
+def _parse_low_priority_bullets(section_text: str) -> list[ReviewFinding]:
+    """Parse bullet-point format findings from low priority section.
+
+    Args:
+        section_text: The low priority section text
+
+    Returns:
+        List of ReviewFinding objects
+    """
+    findings: list[ReviewFinding] = []
+    bullet_matches = re.findall(r"^-\s+\*\*([^*]+)\*\*:\s*(.+)$", section_text, re.MULTILINE)
+    for title, description in bullet_matches:
+        findings.append(
+            ReviewFinding(
+                severity="low",
+                title=title.strip(),
+                file_path=None,
+                line_number=None,
+                problem=description.strip(),
+                impact=None,
+                fix=None,
+            )
+        )
+    return findings
+
+
+# Regex patterns for parsing review sections (using Unicode escapes for emoji)
+# U+2139 = info, U+26A0 = warning, U+1F6A8 = siren
+CRITICAL_SECTION_PATTERN = r"###\s*\U0001F6A8\s*Critical Issues.*?\n(.*?)(?=###\s*\u26a0|###\s*\u2139|##\s+Summary|\Z)"
+MAJOR_SECTION_PATTERN = r"###\s*\u26a0\ufe0f?\s*Major Concerns.*?\n(.*?)(?=###\s*\u2139|##\s+Summary|\Z)"
+LOW_SECTION_PATTERN = r"###\s*\u2139\ufe0f?\s*Low Priority.*?\n(.*?)(?=##\s+Summary|\Z)"
+
+
+@dataclass
+class ReviewSummary:
+    """Parsed summary statistics from a review."""
+
+    files_reviewed: int = 0
+    tests_passing: int | None = None
+    tests_total: int | None = None
+    ruff_status: str | None = None
+    mypy_status: str | None = None
+    overall_status: str = "NEEDS_CHANGES"
+
+
+def _parse_review_summary(review_text: str) -> ReviewSummary:
+    """Parse the summary section of a review report.
+
+    Args:
+        review_text: The full review text
+
+    Returns:
+        ReviewSummary with parsed statistics
+    """
+    summary = ReviewSummary()
+
+    summary_match = re.search(r"##\s+Summary\s*(.*?)(?=\Z)", review_text, re.DOTALL)
+    if not summary_match:
+        return summary
+
+    text = summary_match.group(1)
+
+    # Files reviewed
+    files_match = re.search(r"\*\*Files reviewed\*\*:\s*(\d+)", text)
+    if files_match:
+        summary.files_reviewed = int(files_match.group(1))
+
+    # Tests
+    tests_match = re.search(r"\*\*Tests\*\*:\s*(\d+)/(\d+)", text)
+    if tests_match:
+        summary.tests_passing = int(tests_match.group(1))
+        summary.tests_total = int(tests_match.group(2))
+
+    # Linting status
+    text_lower = text.lower()
+    if "ruff" in text_lower:
+        summary.ruff_status = "pass" if "\u2705" in text else "fail"
+    if "mypy" in text_lower:
+        summary.mypy_status = "pass" if "\u2705" in text else "fail"
+
+    # Overall status
+    if "BLOCKED" in text or "\U0001f6a8" in text:
+        summary.overall_status = "BLOCKED"
+    elif "READY" in text or "\u2705 READY" in text:
+        summary.overall_status = "READY"
+
+    return summary
+
+
+def parse_review_report(review_text: str) -> ReviewReport:
+    """Parse a code review report into structured format.
+
+    Parses the standard review format with severity sections
+    (Critical, Major, Low) and summary statistics.
+
+    Args:
+        review_text: The raw review report text
+
+    Returns:
+        ReviewReport with parsed findings
+    """
+    findings: list[ReviewFinding] = []
+
+    # Parse Critical Issues section
+    critical_match = re.search(CRITICAL_SECTION_PATTERN, review_text, re.DOTALL | re.IGNORECASE)
+    if critical_match:
+        findings.extend(_parse_findings_section(critical_match.group(1), "critical"))
+
+    # Parse Major Concerns section
+    major_match = re.search(MAJOR_SECTION_PATTERN, review_text, re.DOTALL | re.IGNORECASE)
+    if major_match:
+        findings.extend(_parse_findings_section(major_match.group(1), "major"))
+
+    # Parse Low Priority section
+    low_match = re.search(LOW_SECTION_PATTERN, review_text, re.DOTALL | re.IGNORECASE)
+    if low_match:
+        low_section = low_match.group(1)
+        findings.extend(_parse_findings_section(low_section, "low"))
+        findings.extend(_parse_low_priority_bullets(low_section))
+
+    # Parse summary
+    summary = _parse_review_summary(review_text)
+
+    # Determine status from findings if not explicitly set
+    if summary.overall_status == "NEEDS_CHANGES":
+        critical_count = sum(1 for f in findings if f.severity == "critical")
+        if critical_count > 0:
+            summary.overall_status = "BLOCKED"
+        elif len(findings) == 0:
+            summary.overall_status = "READY"
+
+    return ReviewReport(
+        findings=findings,
+        files_reviewed=summary.files_reviewed,
+        tests_passing=summary.tests_passing,
+        tests_total=summary.tests_total,
+        ruff_status=summary.ruff_status,
+        mypy_status=summary.mypy_status,
+        overall_status=summary.overall_status,
+        raw_text=review_text,
+    )
+
+
 # --- Helper Functions ---
 
 # Exit codes
@@ -91,10 +401,31 @@ EXIT_BLOCKED = 1
 EXIT_ERROR = 2
 
 
+# Trusted CLI commands that run_command is designed to execute.
+# SECURITY: Only these commands should be passed to run_command().
+# Adding untrusted user input as commands is a security risk.
+TRUSTED_COMMANDS = frozenset({"git", "gh", "uv"})
+
+
 def run_command(cmd: list[str], cwd: str | None = None) -> subprocess.CompletedProcess:
-    """Run a shell command and return the result."""
+    """Run a shell command and return the result.
+
+    Args:
+        cmd: Command as list of strings. First element must be a trusted command.
+        cwd: Optional working directory for the command.
+
+    Returns:
+        CompletedProcess with stdout, stderr, and returncode.
+
+    Raises:
+        ValueError: If command is empty or not in TRUSTED_COMMANDS.
+    """
+    if not cmd or cmd[0] not in TRUSTED_COMMANDS:
+        msg = f"Untrusted command: {cmd[0] if cmd else 'empty'}. Allowed: {TRUSTED_COMMANDS}"
+        raise ValueError(msg)
+
     logging.debug(f"Running: {' '.join(cmd)}")
-    return subprocess.run(  # noqa: S603 - Trusted CLI commands (git, gh, uv)
+    return subprocess.run(  # noqa: S603 - Validated against TRUSTED_COMMANDS above
         cmd, capture_output=True, text=True, cwd=cwd, check=False
     )
 
@@ -821,7 +1152,7 @@ def implement_phase(
                 logging.info(f"Task marked complete (synced from issue): {task_record.description[:40]}...")
 
         state.tasks_completed = sum(1 for t in state.task_records if t.completed)
-        state._update_progress()
+        state.update_progress()
         logging.info(f"Resumed with {state.tasks_completed}/{state.tasks_total} tasks already complete")
 
     # Display current task list
@@ -906,22 +1237,230 @@ def sync_issue_checkboxes(state: OrchestrationState, repo: str | None = None) ->
 
 # --- Post-Review Stage ---
 
+# Threshold for direct fixes vs spawning agents
+DIRECT_FIX_THRESHOLD = 3  # Fix directly if <= 3 findings
+PARALLEL_FIX_THRESHOLD = 5  # Spawn parallel agents if >= 5 findings
 
-def post_review_implementation(_state: OrchestrationState, _repo: str | None = None) -> ReviewResult:
-    """Run post-implementation code review.
 
-    Uses /review-standard to review the changes.
+def collect_review_findings(validation: ValidationResult) -> list[ReviewFinding]:
+    """Convert validation errors into review findings.
 
     Args:
-        _state: Current orchestration state (unused, for future use)
-        _repo: Optional repo in owner/repo format (unused, for future use)
+        validation: The validation result with errors
+
+    Returns:
+        List of ReviewFinding objects
+    """
+    findings: list[ReviewFinding] = []
+
+    for error in validation.errors:
+        # Determine severity based on error type
+        severity = "critical"  # Linting/type/test failures are critical
+
+        # Try to extract file info from error message
+        file_match = re.search(r"([^\s:]+\.py):?(\d+)?", error)
+        file_path = file_match.group(1) if file_match else None
+        line_number = int(file_match.group(2)) if file_match and file_match.group(2) else None
+
+        # Determine finding type
+        if "Ruff" in error or "ruff" in error.lower():
+            title = "Ruff Linting Violation"
+            fix = "Run `ruff check --fix .` to auto-fix or manually resolve violations"
+        elif "MyPy" in error or "mypy" in error.lower() or "type" in error.lower():
+            title = "Type Error"
+            fix = "Add proper type annotations or fix type mismatches"
+        elif "Test" in error or "pytest" in error.lower():
+            title = "Test Failure"
+            fix = "Fix failing tests or update tests to match new behavior"
+        else:
+            title = "Validation Error"
+            fix = "Review and fix the reported issue"
+
+        findings.append(
+            ReviewFinding(
+                severity=severity,
+                title=title,
+                file_path=file_path,
+                line_number=line_number,
+                problem=error[:500],  # Truncate long errors
+                impact="Blocks merge - must be fixed before commit",
+                fix=fix,
+            )
+        )
+
+    return findings
+
+
+def _format_finding_markdown(finding: ReviewFinding, include_impact: bool = True) -> list[str]:
+    """Format a single finding as markdown lines.
+
+    Args:
+        finding: The finding to format
+        include_impact: Whether to include impact field (for critical findings)
+
+    Returns:
+        List of markdown lines
+    """
+    lines = [f"#### {finding.title}"]
+    if finding.file_path:
+        loc = f"{finding.file_path}:{finding.line_number}" if finding.line_number else finding.file_path
+        lines.append(f"- **File**: `{loc}`")
+    lines.append(f"- **Problem**: {finding.problem}")
+    if include_impact and finding.impact:
+        lines.append(f"- **Impact**: {finding.impact}")
+    if finding.fix:
+        lines.append(f"- **Fix**: {finding.fix}")
+    lines.append("")
+    return lines
+
+
+def _generate_findings_markdown(findings: list[ReviewFinding]) -> list[str]:
+    """Generate markdown for all findings organized by severity.
+
+    Args:
+        findings: List of findings to format
+
+    Returns:
+        List of markdown lines
+    """
+    if not findings:
+        return []
+
+    lines = ["## Findings by Severity", ""]
+
+    critical = [f for f in findings if f.severity == "critical"]
+    if critical:
+        lines.append("\U0001f6a8 Critical Issues (Must Fix)")  # 🚨
+        lines.append("")
+        for f in critical:
+            lines.extend(_format_finding_markdown(f, include_impact=True))
+
+    major = [f for f in findings if f.severity == "major"]
+    if major:
+        lines.append("### \u26a0\ufe0f Major Concerns (Should Fix)")  # ⚠️
+        lines.append("")
+        for f in major:
+            lines.extend(_format_finding_markdown(f, include_impact=False))
+
+    low = [f for f in findings if f.severity == "low"]
+    if low:
+        lines.append("### \u2139\ufe0f Low Priority (Nice to Fix)")
+        lines.append("")
+        for f in low:
+            lines.append(f"- **{f.title}**: {f.problem}")
+        lines.append("")
+
+    return lines
+
+
+def _generate_summary_markdown(
+    findings: list[ReviewFinding],
+    files_changed: list[str],
+    validation: ValidationResult,
+    overall_status: str,
+) -> list[str]:
+    """Generate markdown summary section.
+
+    Args:
+        findings: List of all findings
+        files_changed: List of changed files
+        validation: Validation result with check status
+        overall_status: Overall review status
+
+    Returns:
+        List of markdown lines
+    """
+    lines = ["## Summary", "", f"- **Files reviewed**: {len(files_changed)}"]
+
+    critical_count = sum(1 for f in findings if f.severity == "critical")
+    major_count = sum(1 for f in findings if f.severity == "major")
+    low_count = sum(1 for f in findings if f.severity == "low")
+    lines.append(f"- **Findings**: {critical_count} critical, {major_count} major, {low_count} low")
+
+    ruff_icon = "\u2705" if validation.checks.get("ruff", False) else "\u274c"  # ✅ or ❌
+    mypy_icon = "\u2705" if validation.checks.get("mypy", False) else "\u274c"
+    pytest_icon = "\u2705" if validation.checks.get("pytest", False) else "\u274c"
+
+    lines.append(f"- **Ruff**: {ruff_icon}")
+    lines.append(f"- **MyPy**: {mypy_icon}")
+    lines.append(f"- **Tests**: {pytest_icon}")
+
+    status_icons = {
+        "READY": "\u2705 READY",
+        "NEEDS_CHANGES": "\u26a0\ufe0f NEEDS CHANGES",
+        "BLOCKED": "\U0001f6a8 BLOCKED",
+    }
+    lines.append(f"- **Status**: {status_icons.get(overall_status, overall_status)}")
+
+    return lines
+
+
+def generate_review_report(
+    validation: ValidationResult,
+    files_changed: list[str],
+) -> ReviewReport:
+    """Generate a structured review report from validation results.
+
+    Args:
+        validation: The validation result
+        files_changed: List of files that were changed
+
+    Returns:
+        ReviewReport with findings and status
+    """
+    findings = collect_review_findings(validation)
+
+    # Determine test status
+    tests_passing = None
+    tests_total = None
+    if "pytest" in validation.checks:
+        for error in validation.errors:
+            if re.search(r"(\d+)\s*(?:failed|passed)", error):
+                tests_total = 1
+                tests_passing = 1 if validation.checks.get("pytest", False) else 0
+                break
+
+    # Determine overall status
+    if validation.passed:
+        overall_status = "READY"
+    elif any(f.severity == "critical" for f in findings):
+        overall_status = "BLOCKED"
+    else:
+        overall_status = "NEEDS_CHANGES"
+
+    # Generate raw text
+    raw_parts = ["# Code Review: Post-Implementation", ""]
+    raw_parts.extend(_generate_findings_markdown(findings))
+    raw_parts.extend(_generate_summary_markdown(findings, files_changed, validation, overall_status))
+
+    return ReviewReport(
+        findings=findings,
+        files_reviewed=len(files_changed),
+        tests_passing=tests_passing,
+        tests_total=tests_total,
+        ruff_status="pass" if validation.checks.get("ruff", False) else "fail",
+        mypy_status="pass" if validation.checks.get("mypy", False) else "fail",
+        overall_status=overall_status,
+        raw_text="\n".join(raw_parts),
+    )
+
+
+def post_review_implementation(
+    state: OrchestrationState,
+    _repo: str | None = None,  # Reserved for future GitHub integration
+) -> ReviewResult:
+    """Run post-implementation code review.
+
+    Runs project validation checks and generates a structured review report.
+    The report includes findings categorized by severity.
+
+    Args:
+        state: Current orchestration state
+        _repo: Optional repo in owner/repo format (reserved for future use)
 
     Returns:
         ReviewResult with findings
     """
-    # TODO: Integrate with /review-standard skill
-    # For now, run basic checks
-
     logging.info("Running post-implementation review...")
 
     # Check if there are uncommitted changes
@@ -929,6 +1468,7 @@ def post_review_implementation(_state: OrchestrationState, _repo: str | None = N
     changes = result.stdout.strip()
 
     if not changes:
+        logging.warning("No changes detected - implementation may be incomplete")
         return ReviewResult(
             approved=True,
             findings_critical=0,
@@ -937,63 +1477,291 @@ def post_review_implementation(_state: OrchestrationState, _repo: str | None = N
             findings_text="No changes detected. Implementation may be incomplete.",
         )
 
-    # Run project checks as basic review
+    # Get list of changed files
+    files_changed = get_changed_files()
+    logging.info(f"Reviewing {len(files_changed)} changed files")
+
+    # Run project validation
     validation = run_project_checks()
 
-    if not validation.passed:
-        findings_text = "Code review failed:\n" + "\n".join(validation.errors)
-        return ReviewResult(
-            approved=False,
-            findings_critical=len([c for c, v in validation.checks.items() if not v]),
-            findings_major=0,
-            findings_low=0,
-            findings_text=findings_text,
-        )
+    # Generate structured review report
+    report = generate_review_report(validation, files_changed)
 
-    return ReviewResult(
-        approved=True,
-        findings_critical=0,
-        findings_major=0,
-        findings_low=0,
-        findings_text="All checks passed. Ready for commit.",
+    # Store the report in state for use by fix_review_issues
+    state.add_checkpoint(
+        "post_review",
+        report.overall_status == "READY",
+        details={
+            "findings_critical": report.findings_critical,
+            "findings_major": report.findings_major,
+            "findings_low": report.findings_low,
+            "total_findings": report.total_findings,
+            "auto_fixable": report.auto_fixable_count,
+            "ruff_status": report.ruff_status,
+            "mypy_status": report.mypy_status,
+            "overall_status": report.overall_status,
+            "files_changed": files_changed,
+        },
     )
+
+    # Log findings summary
+    if report.total_findings > 0:
+        logging.warning(
+            f"Review found {report.findings_critical} critical, "
+            f"{report.findings_major} major, {report.findings_low} low issues"
+        )
+        if report.auto_fixable_count > 0:
+            logging.info(f"{report.auto_fixable_count} issues may be auto-fixable")
+    else:
+        logging.info("No review findings - code passes all checks")
+
+    return report.to_review_result()
 
 
 # --- Fix Cycle Stage ---
 
 
-def fix_review_issues(
-    _state: OrchestrationState,
-    review_result: ReviewResult,
-    _repo: str | None = None,
-) -> bool:
-    """Address review findings.
+@dataclass
+class FixStrategy:
+    """Strategy for fixing review findings.
 
-    For 1-3 issues: fix directly
-    For 5+ issues: spawn parallel fix agents
+    Attributes:
+        approach: The fix approach. Valid values:
+            - "none": No findings to fix
+            - "auto": Most findings are auto-fixable via ruff --fix
+            - "direct": Small number of findings, fix directly
+            - "parallel_agents": Many findings, spawn parallel agents
+            - "manual": Manual intervention required
+        auto_fix_count: Number of findings that can be auto-fixed
+        manual_fix_count: Number of findings requiring manual intervention
+        reason: Human-readable explanation of why this strategy was chosen
+    """
+
+    approach: str
+    auto_fix_count: int
+    manual_fix_count: int
+    reason: str
+
+
+def determine_fix_strategy(
+    findings_critical: int,
+    findings_major: int,
+    findings_low: int,
+    auto_fixable: int,
+) -> FixStrategy:
+    """Determine the best strategy for fixing review findings.
+
+    Strategy selection:
+    - If most findings are auto-fixable: run ruff --fix
+    - If 1-3 findings: fix directly
+    - If 5+ independent findings: spawn parallel agents
+    - If cycle limit approaching: manual intervention
 
     Args:
-        _state: Current orchestration state (unused, for future use)
-        review_result: The review result with findings
-        _repo: Optional repo in owner/repo format (unused, for future use)
+        findings_critical: Count of critical findings
+        findings_major: Count of major findings
+        findings_low: Count of low-priority findings
+        auto_fixable: Count of auto-fixable findings
 
     Returns:
-        True if fixes were attempted, False if nothing to fix
+        FixStrategy with recommended approach
+    """
+    total = findings_critical + findings_major + findings_low
+
+    if total == 0:
+        return FixStrategy(
+            approach="none",
+            auto_fix_count=0,
+            manual_fix_count=0,
+            reason="No findings to fix",
+        )
+
+    # If most findings are auto-fixable, try auto-fix first
+    if auto_fixable > 0 and auto_fixable >= total * 0.5:
+        return FixStrategy(
+            approach="auto",
+            auto_fix_count=auto_fixable,
+            manual_fix_count=total - auto_fixable,
+            reason=f"{auto_fixable}/{total} findings are auto-fixable via ruff --fix",
+        )
+
+    # Small number of findings - fix directly
+    if total <= DIRECT_FIX_THRESHOLD:
+        return FixStrategy(
+            approach="direct",
+            auto_fix_count=auto_fixable,
+            manual_fix_count=total - auto_fixable,
+            reason=f"Small number of findings ({total}) - fix directly",
+        )
+
+    # Many findings - parallel agents
+    if total >= PARALLEL_FIX_THRESHOLD:
+        return FixStrategy(
+            approach="parallel_agents",
+            auto_fix_count=auto_fixable,
+            manual_fix_count=total - auto_fixable,
+            reason=f"Many findings ({total}) - spawn parallel fix agents",
+        )
+
+    # Medium number - direct fixes
+    return FixStrategy(
+        approach="direct",
+        auto_fix_count=auto_fixable,
+        manual_fix_count=total - auto_fixable,
+        reason=f"Medium number of findings ({total}) - fix directly",
+    )
+
+
+def attempt_auto_fixes() -> tuple[bool, str]:
+    """Attempt to auto-fix issues using ruff.
+
+    Runs:
+    - ruff check --fix . (auto-fix safe violations)
+    - ruff format . (apply formatting)
+
+    Returns:
+        Tuple of (success, message)
+    """
+    logging.info("Attempting auto-fixes with ruff...")
+
+    # Run ruff check --fix
+    result = run_command(["uv", "run", "ruff", "check", "--fix", "."])
+    if result.returncode != 0:
+        # ruff --fix returns non-zero if unfixable violations remain
+        logging.warning("Some violations could not be auto-fixed")
+
+    # Run ruff format
+    result = run_command(["uv", "run", "ruff", "format", "."])
+    if result.returncode != 0:
+        return False, f"ruff format failed: {result.stderr}"
+
+    # Verify remaining violations
+    result = run_command(["uv", "run", "ruff", "check", "."])
+    if result.returncode == 0:
+        return True, "Auto-fix successful - all ruff violations resolved"
+
+    remaining = result.stdout.count("\n")
+    return False, f"Auto-fix applied but {remaining} violations remain"
+
+
+def fix_review_issues(
+    state: OrchestrationState,
+    review_result: ReviewResult,
+    _repo: str | None = None,  # Reserved for future parallel agent spawning
+) -> tuple[bool, str]:
+    """Address review findings.
+
+    Strategy:
+    - If most findings are auto-fixable: run ruff --fix
+    - For 1-3 issues: report for direct fix (orchestration blocks)
+    - For 5+ issues: report for parallel agents (orchestration blocks)
+
+    Note: Actual implementation of fixes would require user/Claude intervention.
+    This function determines the strategy and attempts auto-fixes.
+
+    Args:
+        state: Current orchestration state
+        review_result: The review result with findings
+        repo: Optional repo in owner/repo format
+
+    Returns:
+        Tuple of (fixes_attempted, message)
     """
     total_findings = review_result.findings_critical + review_result.findings_major + review_result.findings_low
 
     if total_findings == 0:
         logging.info("No findings to fix")
-        return False
+        return False, "No findings to fix"
 
-    logging.info(f"Attempting to fix {total_findings} review findings...")
+    logging.info(f"Analyzing {total_findings} review findings...")
 
-    # TODO: Implement actual fix logic
-    # - Parse findings from review_result.findings_text
-    # - For small number: fix directly
-    # - For large number: spawn parallel agents
+    # Get auto-fixable count from checkpoint if available
+    checkpoint = state.checkpoints.get("post_review")
+    auto_fixable = checkpoint.details.get("auto_fixable", 0) if checkpoint else 0
 
-    return True
+    # Determine fix strategy
+    strategy = determine_fix_strategy(
+        review_result.findings_critical,
+        review_result.findings_major,
+        review_result.findings_low,
+        auto_fixable,
+    )
+
+    logging.info(f"Fix strategy: {strategy.approach} - {strategy.reason}")
+
+    # Attempt auto-fixes if applicable
+    if strategy.approach == "auto" or (strategy.auto_fix_count > 0 and strategy.approach != "none"):
+        success, message = attempt_auto_fixes()
+        logging.info(f"Auto-fix result: {message}")
+
+        if success:
+            # Record that auto-fix was attempted
+            state.add_checkpoint(
+                f"fix_cycle_{state.review_cycles}",
+                passed=True,
+                details={
+                    "strategy": strategy.approach,
+                    "auto_fixes_applied": True,
+                    "message": message,
+                },
+            )
+            return True, message
+
+        # Auto-fix didn't fully resolve - continue with strategy
+        if strategy.manual_fix_count > 0:
+            logging.warning(f"{strategy.manual_fix_count} findings require manual intervention")
+
+    # Record fix attempt in checkpoint
+    state.add_checkpoint(
+        f"fix_cycle_{state.review_cycles}",
+        passed=False,
+        details={
+            "strategy": strategy.approach,
+            "auto_fixes_applied": strategy.approach == "auto",
+            "findings_critical": review_result.findings_critical,
+            "findings_major": review_result.findings_major,
+            "findings_low": review_result.findings_low,
+            "manual_required": strategy.manual_fix_count,
+        },
+    )
+
+    # Build guidance message
+    guidance_parts = [
+        f"Fix strategy: {strategy.approach}",
+        f"Total findings: {total_findings}",
+        f"  Critical: {review_result.findings_critical}",
+        f"  Major: {review_result.findings_major}",
+        f"  Low: {review_result.findings_low}",
+    ]
+
+    if strategy.approach == "direct":
+        guidance_parts.extend(
+            [
+                "",
+                "Recommended: Fix these issues directly",
+                "Resume orchestration after fixes are applied.",
+            ]
+        )
+    elif strategy.approach == "parallel_agents":
+        guidance_parts.extend(
+            [
+                "",
+                "Recommended: Spawn parallel agents to fix independent issues",
+                "Categories to parallelize:",
+                "  - Linting fixes (ruff violations)",
+                "  - Type fixes (mypy errors)",
+                "  - Test fixes (failing tests)",
+                "",
+                "After agents complete, run integration tests before resuming.",
+            ]
+        )
+
+    message = "\n".join(guidance_parts)
+
+    # For strategies requiring manual intervention, we return True to indicate
+    # fixes were attempted (auto-fix), but the orchestration should still block
+    # waiting for manual resolution
+    return True, message
 
 
 # --- Results & Commit Stage ---
@@ -1176,79 +1944,170 @@ def _handle_post_review(
     state: OrchestrationState,
     repo: str | None,
     _dry_run: bool,
-) -> PhaseState:
+) -> PhaseState | tuple[PhaseState, str]:
     """Handle POST_REVIEW state - code review of implementation."""
     logging.info("=== Post-Review Stage ===")
     result = post_review_implementation(state, repo)
-    state.add_checkpoint(
-        "post_review",
-        result.approved,
-        agent_id=result.agent_id,
-        details={
-            "critical": result.findings_critical,
-            "major": result.findings_major,
-            "low": result.findings_low,
-        },
-    )
+
+    # Checkpoint is added inside post_review_implementation with full details
 
     if result.approved:
-        logging.info("Post-review passed")
+        logging.info("Post-review passed - all checks clean")
         return PhaseState.COMPLETE
 
-    logging.warning("Post-review found issues")
+    # Log detailed findings summary
+    total = result.findings_critical + result.findings_major + result.findings_low
+    logging.warning(
+        f"Post-review found {total} issues: "
+        f"{result.findings_critical} critical, "
+        f"{result.findings_major} major, "
+        f"{result.findings_low} low"
+    )
+
+    # Check if we've exceeded review cycles before even trying fixes
+    if state.review_cycles >= state.max_review_cycles:
+        blocked_reason = (
+            f"Review cycle limit reached ({state.review_cycles}/{state.max_review_cycles})\n\n"
+            f"**Findings:**\n"
+            f"- Critical: {result.findings_critical}\n"
+            f"- Major: {result.findings_major}\n"
+            f"- Low: {result.findings_low}\n\n"
+            f"User intervention required to decide next steps."
+        )
+        return PhaseState.BLOCKED, blocked_reason
+
     return PhaseState.FIXING
 
 
 def _handle_fixing(
     state: OrchestrationState,
     repo: str | None,
-    _dry_run: bool,
+    dry_run: bool,
 ) -> PhaseState | tuple[PhaseState, str]:
     """Handle FIXING state - address review findings."""
-    logging.info("=== Fix Cycle Stage ===")
+    logging.info(f"=== Fix Cycle Stage (Cycle {state.review_cycles + 1}/{state.max_review_cycles}) ===")
+
+    # Get review findings from checkpoint
     post_review_cp = state.checkpoints.get("post_review")
-    if post_review_cp:
-        review_result = ReviewResult(
-            approved=False,
-            findings_critical=post_review_cp.details.get("critical", 0),
-            findings_major=post_review_cp.details.get("major", 0),
-            findings_low=post_review_cp.details.get("low", 0),
-            findings_text="",
+    if not post_review_cp:
+        # Also check for re-review checkpoints
+        for i in range(state.review_cycles, 0, -1):
+            cp_name = f"re_review_{i}"
+            if cp_name in state.checkpoints:
+                post_review_cp = state.checkpoints[cp_name]
+                break
+
+    if not post_review_cp:
+        logging.error("No review checkpoint found - cannot determine what to fix")
+        return PhaseState.BLOCKED, "No review findings available - cannot proceed with fixes"
+
+    # Build ReviewResult from checkpoint details
+    # MIGRATION: Checkpoint key format changed from Phase 3 to Phase 4:
+    #   Old format (Phase 3): "critical", "major", "low"
+    #   New format (Phase 4): "findings_critical", "findings_major", "findings_low"
+    # Support both formats for backward compatibility with existing state files.
+    # TODO: Remove old format support in Phase 7 after all states have migrated.
+    findings_critical = post_review_cp.details.get("findings_critical", post_review_cp.details.get("critical", 0))
+    findings_major = post_review_cp.details.get("findings_major", post_review_cp.details.get("major", 0))
+    findings_low = post_review_cp.details.get("findings_low", post_review_cp.details.get("low", 0))
+
+    review_result = ReviewResult(
+        approved=False,
+        findings_critical=findings_critical,
+        findings_major=findings_major,
+        findings_low=findings_low,
+        findings_text=post_review_cp.details.get("raw_text", ""),
+    )
+
+    total_findings = findings_critical + findings_major + findings_low
+    logging.info(f"Attempting to fix {total_findings} findings...")
+
+    # Attempt fixes (includes auto-fix)
+    if not dry_run:
+        fixes_attempted, fix_message = fix_review_issues(state, review_result, repo)
+        logging.info(f"Fix result: {fix_message}")
+
+        if fixes_attempted:
+            # Auto-fix was attempted - re-verify
+            validation = run_project_checks()
+            if validation.passed:
+                logging.info("Auto-fix resolved all issues!")
+                # Go directly to re-review to confirm
+                if state.increment_review_cycle():
+                    return PhaseState.RE_REVIEW
+    else:
+        logging.info("[DRY RUN] Skipping actual fix attempts")
+
+    # Increment review cycle
+    if not state.increment_review_cycle():
+        logging.error("Review cycle limit reached")
+        blocked_reason = (
+            f"Review cycle limit reached ({state.review_cycles}/{state.max_review_cycles})\n\n"
+            f"**Remaining findings:**\n"
+            f"- Critical: {findings_critical}\n"
+            f"- Major: {findings_major}\n"
+            f"- Low: {findings_low}\n\n"
+            f"Options:\n"
+            f"1. Manually fix remaining issues and resume\n"
+            f"2. Increase max_review_cycles and retry\n"
+            f"3. Accept current state and proceed (not recommended if critical issues remain)"
         )
-        fix_review_issues(state, review_result, repo)
+        return PhaseState.BLOCKED, blocked_reason
 
-    if state.increment_review_cycle():
-        logging.info(f"Review cycle {state.review_cycles}/{state.max_review_cycles}")
-        return PhaseState.RE_REVIEW
-
-    logging.error("Review cycle limit reached")
-    blocked_reason = f"Review cycle limit reached ({state.review_cycles}/{state.max_review_cycles})"
-    return PhaseState.BLOCKED, blocked_reason
+    logging.info(f"Proceeding to re-review (cycle {state.review_cycles}/{state.max_review_cycles})")
+    return PhaseState.RE_REVIEW
 
 
 def _handle_re_review(
     state: OrchestrationState,
     repo: str | None,
     _dry_run: bool,
-) -> PhaseState:
+) -> PhaseState | tuple[PhaseState, str]:
     """Handle RE_REVIEW state - re-review after fixes."""
-    logging.info("=== Re-Review Stage ===")
+    logging.info(f"=== Re-Review Stage (After Cycle {state.review_cycles}) ===")
+
+    # Run the same review as post-review
     result = post_review_implementation(state, repo)
+
+    # Store as re_review checkpoint with cycle number
+    checkpoint_name = f"re_review_{state.review_cycles}"
     state.add_checkpoint(
-        f"re_review_{state.review_cycles}",
+        checkpoint_name,
         result.approved,
+        agent_id=result.agent_id,
         details={
-            "critical": result.findings_critical,
-            "major": result.findings_major,
-            "low": result.findings_low,
+            "findings_critical": result.findings_critical,
+            "findings_major": result.findings_major,
+            "findings_low": result.findings_low,
+            "cycle": state.review_cycles,
         },
     )
 
     if result.approved:
-        logging.info("Re-review passed")
+        logging.info("Re-review passed - all checks clean")
         return PhaseState.COMPLETE
 
-    logging.warning("Re-review found issues, continuing fix cycle")
+    total = result.findings_critical + result.findings_major + result.findings_low
+    logging.warning(
+        f"Re-review found {total} remaining issues: "
+        f"{result.findings_critical} critical, "
+        f"{result.findings_major} major, "
+        f"{result.findings_low} low"
+    )
+
+    # Check if we've hit the cycle limit
+    if state.review_cycles >= state.max_review_cycles:
+        blocked_reason = (
+            f"Review cycle limit reached ({state.review_cycles}/{state.max_review_cycles})\n\n"
+            f"After {state.review_cycles} fix cycles, issues remain:\n"
+            f"- Critical: {result.findings_critical}\n"
+            f"- Major: {result.findings_major}\n"
+            f"- Low: {result.findings_low}\n\n"
+            f"User intervention required."
+        )
+        return PhaseState.BLOCKED, blocked_reason
+
+    logging.info("Continuing to next fix cycle")
     return PhaseState.FIXING
 
 
@@ -1288,6 +2147,40 @@ def _handle_complete(
     return EXIT_SUCCESS
 
 
+def _determine_blocked_stage(state: OrchestrationState) -> str:
+    """Determine which stage caused the BLOCKED state.
+
+    Args:
+        state: Current orchestration state
+
+    Returns:
+        Stage name string
+    """
+    # Check standard checkpoints
+    checkpoint_stages = [
+        ("pre_validation", "Pre-Validation"),
+        ("pre_review", "Pre-Review"),
+        ("implementation", "Implementation"),
+        ("post_review", "Post-Review"),
+    ]
+    for cp_name, stage_name in checkpoint_stages:
+        if cp_name in state.checkpoints and not state.checkpoints[cp_name].passed:
+            return stage_name
+
+    # Check review cycle limit
+    if state.review_cycles >= state.max_review_cycles:
+        return "Review Cycle Limit"
+
+    # Check for re-review or fix cycle failures
+    for i in range(state.review_cycles, 0, -1):
+        if f"re_review_{i}" in state.checkpoints and not state.checkpoints[f"re_review_{i}"].passed:
+            return f"Re-Review (Cycle {i})"
+        if f"fix_cycle_{i}" in state.checkpoints and not state.checkpoints[f"fix_cycle_{i}"].passed:
+            return f"Fix Cycle {i}"
+
+    return "Unknown Stage"
+
+
 def _handle_blocked(
     state: OrchestrationState,
     repo: str | None,
@@ -1296,34 +2189,32 @@ def _handle_blocked(
     """Handle BLOCKED state - report block and return blocked exit code."""
     logging.warning(f"Orchestration BLOCKED: {state.blocked_reason}")
 
+    stage = _determine_blocked_stage(state)
+
     # Post status to GitHub (unless dry run)
     if not dry_run:
-        # Determine stage from checkpoints
-        stage = "Unknown Stage"
-        if "pre_validation" in state.checkpoints and not state.checkpoints["pre_validation"].passed:
-            stage = "Pre-Validation"
-        elif "pre_review" in state.checkpoints and not state.checkpoints["pre_review"].passed:
-            stage = "Pre-Review"
-        elif "implementation" in state.checkpoints and not state.checkpoints["implementation"].passed:
-            stage = "Implementation"
-        elif "post_review" in state.checkpoints and not state.checkpoints["post_review"].passed:
-            stage = "Post-Review"
-        elif state.review_cycles >= state.max_review_cycles:
-            stage = "Review Cycle Limit"
-
         post_orchestration_status(
             state=state,
             stage=stage,
-            status="❌ BLOCKED",
+            status="\u274c BLOCKED",  # ❌
             details=state.blocked_reason or "Unknown reason",
             repo=repo,
         )
 
+    # Print terminal output
     print("\n" + "=" * 50)
     print("ORCHESTRATION BLOCKED")
     print("=" * 50)
+    print(f"Stage: {stage}")
     print(f"Reason: {state.blocked_reason}")
     print()
+    if state.review_cycles >= state.max_review_cycles:
+        print(f"Review cycles exhausted: {state.review_cycles}/{state.max_review_cycles}")
+        print()
+        print("Options:")
+        print("  1. Fix remaining issues manually and resume")
+        print("  2. Override max cycles (edit state and increase max_review_cycles)")
+        print()
     print("To resume after addressing the issue:")
     print(f"  /orchestrate-phase {state.issue_number} --resume")
     print("=" * 50)
