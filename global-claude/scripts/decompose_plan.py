@@ -8,10 +8,13 @@ Creates sub-plan files, updates frontmatter, and optionally syncs to Notion.
 """
 
 import argparse
-import hashlib
+import json
+import os
 import re
+import shutil
 import sys
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 import yaml
@@ -21,13 +24,53 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from markdown_parser import MarkdownParser
 
-
 # Category assignment keywords
 CATEGORY_KEYWORDS = {
     "verification": ["test", "testing", "validation", "verification", "verify"],
     "approaches": ["approach", "design", "analysis", "options", "research", "evaluate"],
     "implementation": ["implement", "build", "create", "develop", "setup", "core"],
 }
+
+# Header level constants
+HEADER_LEVEL_H2 = 2
+HEADER_LEVEL_H3 = 3
+HEADER_LEVEL_H4 = 4
+
+# Plan quality score thresholds
+MIN_PLAN_QUALITY_SCORE = 50
+RECOMMENDED_PLAN_QUALITY_SCORE = 70
+
+# Frontmatter parsing constants
+MIN_FRONTMATTER_PARTS = 3
+
+
+def _build_phase_id(phase_num: int, subletter: str | None, subnum: str | None) -> str:
+    """Build unique phase identifier from components."""
+    parts = [f"phase-{phase_num}"]
+    if subletter:
+        parts.append(subletter)
+    if subnum:
+        parts.append(subnum.lstrip("-"))
+    return "-".join(parts)
+
+
+def _build_phase_title(phase_num: int, subletter: str | None, subnum: str | None, desc: str) -> str:
+    """Build full phase title from components."""
+    title = f"Phase {phase_num}"
+    if subletter:
+        title += subletter
+    if subnum:
+        title += subnum
+    return f"{title}: {desc}"
+
+
+def _get_parent_phase_id(level: int, phase_num: int, subletter: str | None) -> str | None:
+    """Determine parent phase ID based on hierarchy level."""
+    if level == HEADER_LEVEL_H3:
+        return f"phase-{phase_num}"
+    if level == HEADER_LEVEL_H4 and subletter:
+        return f"phase-{phase_num}{subletter}"
+    return None
 
 
 def detect_phases(content: str) -> list[dict]:
@@ -57,7 +100,10 @@ def detect_phases(content: str) -> list[dict]:
     """
     # Pattern matches H2/H3/H4 with Phase N[a][-i]: format
     # Examples: "## Phase 1:", "### Phase 2a:", "#### Phase 2a-i:"
-    phase_pattern = r"^(?P<level>#{2,4}) Phase (?P<number>\d+)(?P<subletter>[a-z])?(?P<subnum>-[ivx]+)?[:\-]\s*(?P<desc>.+)$"
+    phase_pattern = (
+        r"^(?P<level>#{2,4}) Phase (?P<number>\d+)"
+        r"(?P<subletter>[a-z])?(?P<subnum>-[ivx]+)?[:\-]\s*(?P<desc>.+)$"
+    )
 
     phases = []
     lines = content.split("\n")
@@ -71,21 +117,9 @@ def detect_phases(content: str) -> list[dict]:
             subnum = match.group("subnum")
             phase_desc = match.group("desc").strip()
 
-            # Build full title
-            phase_id_parts = [f"phase-{phase_num}"]
-            if subletter:
-                phase_id_parts.append(subletter)
-            if subnum:
-                phase_id_parts.append(subnum.lstrip("-"))
-            phase_id = "-".join(phase_id_parts)
-
-            # Build title
-            title_parts = [f"Phase {phase_num}"]
-            if subletter:
-                title_parts[0] += subletter
-            if subnum:
-                title_parts[0] += subnum
-            full_title = f"{title_parts[0]}: {phase_desc}"
+            # Build identifiers using helpers
+            phase_id = _build_phase_id(phase_num, subletter, subnum)
+            full_title = _build_phase_title(phase_num, subletter, subnum, phase_desc)
 
             # Find content from this phase to next phase of same or higher level
             content_start = i + 1
@@ -104,28 +138,23 @@ def detect_phases(content: str) -> list[dict]:
             phase_content = "\n".join(lines[content_start:content_end]).strip()
 
             # Determine parent phase_id for hierarchy
-            parent_id = None
-            if level == 3:  # H3 phase
-                # Find nearest parent H2 phase
-                parent_id = f"phase-{phase_num}"
-            elif level == 4:  # H4 phase
-                # Find nearest parent H3 phase
-                if subletter:
-                    parent_id = f"phase-{phase_num}{subletter}"
+            parent_id = _get_parent_phase_id(level, phase_num, subletter)
 
-            phases.append({
-                "number": phase_num,
-                "subletter": subletter,
-                "subnum": subnum,
-                "level": level,
-                "title": full_title,
-                "description": phase_desc,
-                "content": phase_content,
-                "line_start": i,
-                "line_end": content_end,
-                "phase_id": phase_id,
-                "parent_id": parent_id,
-            })
+            phases.append(
+                {
+                    "number": phase_num,
+                    "subletter": subletter,
+                    "subnum": subnum,
+                    "level": level,
+                    "title": full_title,
+                    "description": phase_desc,
+                    "content": phase_content,
+                    "line_start": i,
+                    "line_end": content_end,
+                    "phase_id": phase_id,
+                    "parent_id": parent_id,
+                }
+            )
 
     return phases
 
@@ -152,10 +181,9 @@ def determine_category(phase_title: str, content: str) -> str:
     # Return category with highest score, default to implementation
     if scores["verification"] > 0 and scores["verification"] >= scores["approaches"]:
         return "verification"
-    elif scores["approaches"] > 0:
+    if scores["approaches"] > 0:
         return "approaches"
-    else:
-        return "implementation"
+    return "implementation"
 
 
 def generate_filename(title: str) -> str:
@@ -206,13 +234,13 @@ def determine_subplan_path(
     level = phase["level"]
     filename = generate_filename(phase["title"])
 
-    if level == 2:
+    if level == HEADER_LEVEL_H2:
         # H2: {category}/phase-N.md
         category_dir = plan_dir / category
         file_path = category_dir / filename
         parent_path_relative = "../../main.md"
 
-    elif level == 3:
+    elif level == HEADER_LEVEL_H3:
         # H3: {category}/phase-N/phase-Na.md
         # Parent directory is phase-{number}
         parent_dir_name = f"phase-{phase['number']}"
@@ -220,11 +248,11 @@ def determine_subplan_path(
         file_path = category_dir / filename
         parent_path_relative = "../../../main.md"
 
-    elif level == 4:
+    elif level == HEADER_LEVEL_H4:
         # H4: {category}/phase-N/phase-Na/phase-Na-i.md
         # Parent directory is phase-{number}{subletter}
-        parent_number = phase['number']
-        parent_subletter = phase.get('subletter', '')
+        parent_number = phase["number"]
+        parent_subletter = phase.get("subletter", "")
         parent_dir_name = f"phase-{parent_number}"
         subparent_dir_name = f"phase-{parent_number}{parent_subletter}"
         category_dir = plan_dir / category / parent_dir_name / subparent_dir_name
@@ -240,36 +268,37 @@ def determine_subplan_path(
     return file_path, parent_path_relative, category_dir
 
 
-def create_subplan_frontmatter(
-    plan_root: str,
-    sub_plan_id: str,
-    category: str,
-    parent_path: str = "../../main.md",
-    level: int = 2,
-    parent_plan_id: str | None = None,
-) -> dict:
+@dataclass
+class SubplanConfig:
+    """Configuration for creating a sub-plan's frontmatter."""
+
+    plan_root: str
+    sub_plan_id: str
+    category: str
+    parent_path: str = "../../main.md"
+    level: int = 2
+    parent_plan_id: str | None = None
+
+
+def create_subplan_frontmatter(config: SubplanConfig) -> dict:
     """Generate frontmatter for sub-plan file.
 
     Args:
-        plan_root: Root plan directory name
-        sub_plan_id: Unique identifier (filename without .md)
-        category: Sub-plan category
-        parent_path: Relative path to parent plan file
-        level: Header level (2=H2, 3=H3, 4=H4)
-        parent_plan_id: Parent plan's sub_plan_id (for hierarchy)
+        config: SubplanConfig with plan_root, sub_plan_id, category,
+                parent_path, level, and optional parent_plan_id
 
     Returns:
         Frontmatter dictionary
     """
     frontmatter = {
-        "plan_root": plan_root,
+        "plan_root": config.plan_root,
         "plan_type": "sub_plan",
-        "sub_plan_id": sub_plan_id,
-        "sub_plan_category": category,
-        "parent_path": parent_path,
-        "level": level,
+        "sub_plan_id": config.sub_plan_id,
+        "sub_plan_category": config.category,
+        "parent_path": config.parent_path,
+        "level": config.level,
         "status": "not_started",
-        "created": datetime.now(timezone.utc).isoformat(),
+        "created": datetime.now(UTC).isoformat(),
         # Notion fields (populated on first sync)
         "notion_page_id": None,
         "notion_database_id": None,
@@ -279,8 +308,8 @@ def create_subplan_frontmatter(
     }
 
     # Add parent_plan_id for hierarchical relationships (H3, H4)
-    if parent_plan_id:
-        frontmatter["parent_plan_id"] = parent_plan_id
+    if config.parent_plan_id:
+        frontmatter["parent_plan_id"] = config.parent_plan_id
 
     return frontmatter
 
@@ -317,14 +346,14 @@ def create_subplan_file(
     # Check if file exists
     if file_path.exists() and not force:
         print(f"⚠️  Sub-plan already exists: {file_path.relative_to(plan_dir)}")
-        print(f"   Use --force to overwrite")
+        print("   Use --force to overwrite")
         return None
 
     # Create category directory (and parent directories) if needed
     category_dir.mkdir(parents=True, exist_ok=True)
 
     # Generate frontmatter with hierarchy metadata
-    frontmatter = create_subplan_frontmatter(
+    config = SubplanConfig(
         plan_root=plan_root,
         sub_plan_id=sub_plan_id,
         category=category,
@@ -332,14 +361,18 @@ def create_subplan_file(
         level=phase["level"],
         parent_plan_id=phase.get("parent_id"),
     )
+    frontmatter = create_subplan_frontmatter(config)
 
     # Construct file content with fresh-context template
     frontmatter_yaml = yaml.dump(frontmatter, default_flow_style=False, sort_keys=False)
 
     # Check what sections are missing
-    has_background = bool(re.search(r'^#+\s*(Background|Context|Problem|Overview)', phase['content'], re.MULTILINE | re.IGNORECASE))
-    has_verification = bool(re.search(r'^#+\s*(Verification|Testing|Test|Validation)', phase['content'], re.MULTILINE | re.IGNORECASE))
-    has_success_criteria = bool(re.search(r'^#+\s*Success\s+Criteria', phase['content'], re.MULTILINE | re.IGNORECASE))
+    background_pattern = r"^#+\s*(Background|Context|Problem|Overview)"
+    has_background = bool(re.search(background_pattern, phase["content"], re.MULTILINE | re.IGNORECASE))
+    verification_pattern = r"^#+\s*(Verification|Testing|Test|Validation)"
+    has_verification = bool(re.search(verification_pattern, phase["content"], re.MULTILINE | re.IGNORECASE))
+    success_criteria_pattern = r"^#+\s*Success\s+Criteria"
+    has_success_criteria = bool(re.search(success_criteria_pattern, phase["content"], re.MULTILINE | re.IGNORECASE))
 
     # Add background context template if missing
     background_template = ""
@@ -393,9 +426,9 @@ def create_subplan_file(
     file_content = f"""---
 {frontmatter_yaml}---
 
-# {phase['title']}
+# {phase["title"]}
 {background_template}
-{phase['content']}
+{phase["content"]}
 {verification_template}
 {success_criteria_template}
 """
@@ -426,6 +459,28 @@ def create_subplan_file(
         "level": phase["level"],
         "parent_plan_id": phase.get("parent_id"),
     }
+
+
+def _build_subplan_entry(ref: dict) -> dict:
+    """Build a subplan entry dict from reference metadata."""
+    entry = {
+        "path": ref["path"],
+        "title": ref["title"],
+    }
+    if "level" in ref:
+        entry["level"] = ref["level"]
+    if ref.get("parent_plan_id"):
+        entry["parent_plan_id"] = ref["parent_plan_id"]
+    return entry
+
+
+def _merge_subplans(existing: list[dict], refs: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Merge new subplan refs with existing, returning (all_subplans, new_only)."""
+    existing_paths = {sp["path"] for sp in existing if isinstance(sp, dict) and "path" in sp}
+    new_subplans = [_build_subplan_entry(ref) for ref in refs if ref["path"] not in existing_paths]
+    all_subplans = existing + new_subplans
+    all_subplans.sort(key=lambda x: (x.get("path", ""), x.get("title", "")))
+    return all_subplans, new_subplans
 
 
 def update_main_frontmatter(
@@ -462,26 +517,7 @@ def update_main_frontmatter(
 
         # Merge sub_plans (preserve existing, add new)
         existing_subplans = frontmatter.get("sub_plans", [])
-        existing_paths = {sp["path"] for sp in existing_subplans if isinstance(sp, dict) and "path" in sp}
-
-        # Add only new sub-plans with hierarchy metadata
-        new_subplans = []
-        for ref in subplan_refs:
-            if ref["path"] not in existing_paths:
-                subplan_entry = {
-                    "path": ref["path"],
-                    "title": ref["title"],
-                }
-                # Add hierarchy metadata if present (for multi-level plans)
-                if "level" in ref:
-                    subplan_entry["level"] = ref["level"]
-                if "parent_plan_id" in ref and ref["parent_plan_id"]:
-                    subplan_entry["parent_plan_id"] = ref["parent_plan_id"]
-                new_subplans.append(subplan_entry)
-
-        # Combine and sort
-        all_subplans = existing_subplans + new_subplans
-        all_subplans.sort(key=lambda x: (x.get("path", ""), x.get("title", "")))
+        all_subplans, new_subplans = _merge_subplans(existing_subplans, subplan_refs)
 
         frontmatter["sub_plans"] = all_subplans
 
@@ -494,12 +530,9 @@ def update_main_frontmatter(
         # Write updated file atomically
         if content.startswith("---"):
             parts = content.split("---", 2)
-            if len(parts) >= 3:
+            if len(parts) >= MIN_FRONTMATTER_PARTS:
                 new_content = (
-                    "---\n"
-                    + yaml.dump(frontmatter, default_flow_style=False, sort_keys=False)
-                    + "---"
-                    + parts[2]
+                    "---\n" + yaml.dump(frontmatter, default_flow_style=False, sort_keys=False) + "---" + parts[2]
                 )
             else:
                 print(f"❌ Malformed frontmatter in {main_file.name}")
@@ -507,10 +540,7 @@ def update_main_frontmatter(
         else:
             # No frontmatter, add it
             new_content = (
-                "---\n"
-                + yaml.dump(frontmatter, default_flow_style=False, sort_keys=False)
-                + "---\n\n"
-                + content
+                "---\n" + yaml.dump(frontmatter, default_flow_style=False, sort_keys=False) + "---\n\n" + content
             )
 
         # Atomic write (temp → rename)
@@ -519,17 +549,54 @@ def update_main_frontmatter(
             with open(temp_path, "w") as f:
                 f.write(new_content)
             temp_path.rename(main_file)
-        except Exception as e:
+        except Exception:
             if temp_path.exists():
                 temp_path.unlink()
-            raise e
-
-        print(f"✓ Updated {main_file.name} frontmatter ({len(new_subplans)} new sub-plans)")
-        return True
+            raise
+        else:
+            print(f"✓ Updated {main_file.name} frontmatter ({len(new_subplans)} new sub-plans)")
+            return True
 
     except Exception as e:
         print(f"❌ Failed to update frontmatter: {e}")
         return False
+
+
+def _check_plan_quality(main_file: Path) -> tuple[bool, str]:
+    """Check plan quality against fresh-context standard.
+
+    Args:
+        main_file: Path to plan file
+
+    Returns:
+        Tuple of (passes_minimum, error_message)
+    """
+    try:
+        from validate_plan_standard import PlanValidator  # noqa: PLC0415
+
+        validator = PlanValidator(str(main_file), verbose=False)
+        results = validator.validate()
+        score = results["score"]
+        rating = results["rating"]
+
+        if score < MIN_PLAN_QUALITY_SCORE:
+            return False, (
+                f"Plan quality too low (score: {score}/100 - {rating}). "
+                f"Add background context, verification steps, and success criteria before decomposing."
+            )
+        if score < RECOMMENDED_PLAN_QUALITY_SCORE:
+            print(f"⚠️  Warning: Plan quality is below recommended threshold (score: {score}/100 - {rating})")
+            print("   Consider improving before decomposition:")
+            for error in results["errors"][:3]:
+                print(f"   - {error}")
+        else:
+            print(f"✓ Plan quality check passed (score: {score}/100 - {rating})")
+    except ImportError:
+        print("⚠️  Could not import validate_plan_standard - skipping quality check")
+    except Exception as e:
+        print(f"⚠️  Plan quality check failed: {e}")
+
+    return True, ""
 
 
 def validate_plan(main_file: Path) -> tuple[bool, str]:
@@ -555,39 +622,14 @@ def validate_plan(main_file: Path) -> tuple[bool, str]:
     try:
         parser = MarkdownParser()
         parsed = parser.parse_file(main_file)
-        if parsed.frontmatter is None:
-            print("⚠️  Warning: Plan has no frontmatter (will be added)")
     except Exception as e:
         return False, f"Failed to parse plan: {e}"
+    else:
+        if parsed.frontmatter is None:
+            print("⚠️  Warning: Plan has no frontmatter (will be added)")
 
     # Validate against fresh-context standard
-    try:
-        from validate_plan_standard import PlanValidator
-
-        validator = PlanValidator(str(main_file), verbose=False)
-        results = validator.validate()
-
-        score = results['score']
-        rating = results['rating']
-
-        if score < 50:
-            return False, (
-                f"Plan quality too low (score: {score}/100 - {rating}). "
-                f"Add background context, verification steps, and success criteria before decomposing."
-            )
-        elif score < 70:
-            print(f"⚠️  Warning: Plan quality is below recommended threshold (score: {score}/100 - {rating})")
-            print("   Consider improving before decomposition:")
-            for error in results['errors'][:3]:
-                print(f"   - {error}")
-        else:
-            print(f"✓ Plan quality check passed (score: {score}/100 - {rating})")
-    except ImportError:
-        print("⚠️  Could not import validate_plan_standard - skipping quality check")
-    except Exception as e:
-        print(f"⚠️  Plan quality check failed: {e}")
-
-    return True, ""
+    return _check_plan_quality(main_file)
 
 
 def create_backup(main_file: Path) -> Path | None:
@@ -603,17 +645,115 @@ def create_backup(main_file: Path) -> Path | None:
     backups_dir = plan_dir / ".backups"
     backups_dir.mkdir(exist_ok=True)
 
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    timestamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     backup_name = f"main-{timestamp}.md"
     backup_path = backups_dir / backup_name
 
     try:
-        import shutil
         shutil.copy2(main_file, backup_path)
-        print(f"✓ Created backup: {backup_path.relative_to(plan_dir)}")
-        return backup_path
     except Exception as e:
         print(f"⚠️  Failed to create backup: {e}")
+        return None
+    else:
+        print(f"✓ Created backup: {backup_path.relative_to(plan_dir)}")
+        return backup_path
+
+
+def _display_phases(phases: list[dict], category_override: str | None, plan_dir: Path) -> None:
+    """Display detected phases with hierarchy information."""
+    for phase in phases:
+        category = category_override or determine_category(phase["title"], phase["content"])
+        file_path, _, _ = determine_subplan_path(phase, category, plan_dir)
+        relative_path = file_path.relative_to(plan_dir)
+
+        todo_count = len(re.findall(r"- \[[ x]\]", phase["content"]))
+        subsection_count = len(re.findall(r"^###", phase["content"], re.MULTILINE))
+        line_count = len(phase["content"].split("\n"))
+
+        indent = "  " * (phase["level"] - 2)
+        level_indicator = "##" * phase["level"]
+
+        print(f"{indent}{level_indicator} {phase['title']}")
+        print(f"{indent}   Path: {relative_path}")
+        if phase.get("parent_id"):
+            print(f"{indent}   Parent: {phase['parent_id']}")
+        print(f"{indent}   Stats: {todo_count} todos, {subsection_count} subsections, ~{line_count} lines")
+        print()
+
+
+def _create_subplan_files(
+    phases: list[dict],
+    plan_dir: Path,
+    plan_root: str,
+    category_override: str | None,
+    force: bool,
+) -> tuple[list[str], list[dict]]:
+    """Create subplan files for all phases.
+
+    Returns:
+        Tuple of (created_file_paths, subplan_refs)
+    """
+    created_files = []
+    subplan_refs = []
+
+    for phase in phases:
+        category = category_override or determine_category(phase["title"], phase["content"])
+        metadata = create_subplan_file(
+            phase=phase,
+            plan_dir=plan_dir,
+            plan_root=plan_root,
+            category=category,
+            force=force,
+        )
+        if metadata:
+            created_files.append(metadata["path"])
+            subplan_refs.append(metadata)
+
+    return created_files, subplan_refs
+
+
+def _sync_to_notion_if_requested(
+    sync_notion: bool,
+    plan_dir: Path,
+    subplan_refs: list[dict],
+) -> dict | None:
+    """Sync to Notion if requested, returning result or None."""
+    if not sync_notion:
+        return None
+
+    print("\nStep 4: Syncing to Notion...")
+    try:
+        from sync_notion_plan import (  # noqa: PLC0415
+            load_config,
+            sync_decomposed_plan,
+        )
+
+        token = os.environ.get("NOTION_TOKEN")
+        if not token:
+            try:
+                settings_path = Path.home() / ".claude" / "settings.json"
+                if settings_path.exists():
+                    with open(settings_path) as f:
+                        settings = json.load(f)
+                        token = settings.get("env", {}).get("NOTION_TOKEN")
+            except Exception as e:
+                print(f"⚠️  Could not read settings.json: {e}")
+
+        if not token:
+            print("⚠️  NOTION_TOKEN not found in environment or settings.json")
+            print("   Skipping Notion sync")
+            return None
+
+        config = load_config()
+        return sync_decomposed_plan(
+            plan_dir=plan_dir,
+            subplan_metadata=subplan_refs,
+            token=token,
+            config=config,
+        )
+    except Exception as e:
+        print(f"⚠️  Notion sync failed: {e}")
+        print("   Sub-plans created successfully - you can sync later with /sync-notion")
         return None
 
 
@@ -639,9 +779,9 @@ def decompose_plan(
     plan_dir = main_file.parent
     plan_root = plan_dir.name if plan_dir.name != "plans" else "plan"
 
-    print(f"\n{'='*60}")
+    print(f"\n{'=' * 60}")
     print(f"Plan Decomposition: {main_file.name}")
-    print(f"{'='*60}\n")
+    print(f"{'=' * 60}\n")
 
     # Validate plan
     is_valid, error_msg = validate_plan(main_file)
@@ -673,33 +813,12 @@ def decompose_plan(
     print(f"✓ Found {len(phases)} phase(s):\n")
 
     # Display detected phases with hierarchy
-    for phase in phases:
-        category = category_override or determine_category(phase["title"], phase["content"])
-
-        # Get hierarchical file path
-        file_path, _, _ = determine_subplan_path(phase, category, plan_dir)
-        relative_path = file_path.relative_to(plan_dir)
-
-        # Count todos and subsections
-        todo_count = len(re.findall(r"- \[[ x]\]", phase["content"]))
-        subsection_count = len(re.findall(r"^###", phase["content"], re.MULTILINE))
-        line_count = len(phase["content"].split("\n"))
-
-        # Indent based on hierarchy level (H2=0, H3=2, H4=4 spaces)
-        indent = "  " * (phase["level"] - 2)
-        level_indicator = "##" * phase["level"]
-
-        print(f"{indent}{level_indicator} {phase['title']}")
-        print(f"{indent}   Path: {relative_path}")
-        if phase.get("parent_id"):
-            print(f"{indent}   Parent: {phase['parent_id']}")
-        print(f"{indent}   Stats: {todo_count} todos, {subsection_count} subsections, ~{line_count} lines")
-        print()
+    _display_phases(phases, category_override, plan_dir)
 
     if dry_run:
-        print(f"{'='*60}")
+        print(f"{'=' * 60}")
         print(f"Dry run complete - would create {len(phases)} sub-plan(s)")
-        print(f"{'='*60}\n")
+        print(f"{'=' * 60}\n")
         return {
             "status": "success",
             "dry_run": True,
@@ -708,23 +827,7 @@ def decompose_plan(
 
     # Create sub-plan files
     print("Step 2: Creating sub-plan files...")
-    created_files = []
-    subplan_refs = []
-
-    for phase in phases:
-        category = category_override or determine_category(phase["title"], phase["content"])
-
-        metadata = create_subplan_file(
-            phase=phase,
-            plan_dir=plan_dir,
-            plan_root=plan_root,
-            category=category,
-            force=force,
-        )
-
-        if metadata:
-            created_files.append(metadata["path"])
-            subplan_refs.append(metadata)
+    created_files, subplan_refs = _create_subplan_files(phases, plan_dir, plan_root, category_override, force)
 
     if not created_files:
         print("❌ No sub-plans created")
@@ -743,54 +846,21 @@ def decompose_plan(
         print("⚠️  Sub-plans created but frontmatter update failed")
         print("   You may need to manually add sub_plans to frontmatter")
 
-    print(f"\n{'='*60}")
-    print(f"✅ Decomposition complete!")
-    print(f"{'='*60}\n")
+    print(f"\n{'=' * 60}")
+    print("✅ Decomposition complete!")
+    print(f"{'=' * 60}\n")
     print(f"Created {len(created_files)} sub-plan(s):")
     for path in created_files:
         print(f"  - {path}")
 
     # Step 4: Sync to Notion (if requested)
-    notion_result = None
-    if sync_notion:
-        print(f"\nStep 4: Syncing to Notion...")
-        try:
-            # Import sync function
-            from sync_notion_plan import sync_decomposed_plan, load_config
+    notion_result = _sync_to_notion_if_requested(sync_notion, plan_dir, subplan_refs)
 
-            token = os.environ.get("NOTION_TOKEN")
-            if not token:
-                # Fallback: read from settings.json
-                try:
-                    import json
-                    settings_path = Path.home() / ".claude" / "settings.json"
-                    if settings_path.exists():
-                        with open(settings_path) as f:
-                            settings = json.load(f)
-                            token = settings.get("env", {}).get("NOTION_TOKEN")
-                except Exception:
-                    pass  # Continue to warning below
-
-            if not token:
-                print("⚠️  NOTION_TOKEN not found in environment or settings.json")
-                print("   Skipping Notion sync")
-            else:
-                config = load_config()
-                notion_result = sync_decomposed_plan(
-                    plan_dir=plan_dir,
-                    subplan_metadata=subplan_refs,
-                    token=token,
-                    config=config,
-                )
-        except Exception as e:
-            print(f"⚠️  Notion sync failed: {e}")
-            print(f"   Sub-plans created successfully - you can sync later with /sync-notion")
-
-    print(f"\nNext steps:")
+    print("\nNext steps:")
     print(f"  - Review sub-plan files in {plan_dir}")
-    print(f"  - Run /session-done to capture decomposition in handoff")
+    print("  - Run /session-done to capture decomposition in handoff")
     if not sync_notion:
-        print(f"  - (Optional) Run /sync-notion to sync to Notion")
+        print("  - (Optional) Run /sync-notion to sync to Notion")
 
     return {
         "status": "success",
@@ -803,9 +873,7 @@ def decompose_plan(
 
 def main():
     """CLI for plan decomposition."""
-    parser = argparse.ArgumentParser(
-        description="Decompose plan into hierarchical sub-plans"
-    )
+    parser = argparse.ArgumentParser(description="Decompose plan into hierarchical sub-plans")
     parser.add_argument(
         "plan_file",
         help="Path to main plan markdown file",
@@ -848,6 +916,4 @@ def main():
 
 
 if __name__ == "__main__":
-    import os  # Import here for validate_plan
-
     main()

@@ -1,0 +1,1045 @@
+#!/usr/bin/env python3
+"""
+Phase Orchestration Engine.
+
+Manages the automated implementation workflow for a single phase:
+1. Pre-validation (prerequisites + project checks)
+2. Pre-review (architectural review of phase plan)
+3. Implementation (execute phase tasks)
+4. Post-review (code review of changes)
+5. Fix cycles (address review findings)
+6. Results & commit signoff
+
+Usage:
+    orchestrate_phase.py <issue_number> [options]
+    orchestrate_phase.py <issue_number> --resume
+    orchestrate_phase.py <issue_number> --status
+    orchestrate_phase.py <issue_number> --pause
+    orchestrate_phase.py <issue_number> --abort
+"""
+
+import argparse
+import json
+import logging
+import re
+import subprocess
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+# Add scripts directory to path for local imports
+sys.path.insert(0, str(Path(__file__).parent))
+
+from orchestration_state import (
+    OrchestrationState,
+    PhaseState,
+    create_initial_state,
+    delete_state_locally,
+    load_state,
+    save_state,
+    state_exists,
+)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    datefmt="%H:%M:%S",
+)
+
+
+@dataclass
+class ValidationResult:
+    """Result of a validation check."""
+
+    passed: bool
+    checks: dict[str, bool]  # Individual check results
+    errors: list[str]
+    warnings: list[str]
+
+
+@dataclass
+class ReviewResult:
+    """Result of a code review."""
+
+    approved: bool
+    findings_critical: int
+    findings_major: int
+    findings_low: int
+    findings_text: str
+    agent_id: str | None = None
+
+
+@dataclass
+class ImplementationResult:
+    """Result of implementation stage."""
+
+    success: bool
+    tasks_completed: int
+    tasks_total: int
+    files_changed: list[str]
+    error: str | None = None
+
+
+# --- Helper Functions ---
+
+
+def run_command(cmd: list[str], cwd: str | None = None) -> subprocess.CompletedProcess:
+    """Run a shell command and return the result."""
+    logging.debug(f"Running: {' '.join(cmd)}")
+    return subprocess.run(  # noqa: S603 - Trusted CLI commands (git, gh, uv)
+        cmd, capture_output=True, text=True, cwd=cwd, check=False
+    )
+
+
+def get_repo_from_remote() -> str | None:
+    """Extract owner/repo from git remote."""
+    result = run_command(["git", "remote", "get-url", "origin"])
+    if result.returncode != 0:
+        return None
+
+    url = result.stdout.strip()
+    match = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", url)
+    if match:
+        return match.group(1)
+    return None
+
+
+def get_issue_details(issue_number: int, repo: str | None = None) -> dict | None:
+    """Fetch issue details from GitHub.
+
+    Returns:
+        Dictionary with issue title, body, labels, state, or None on error
+    """
+    args = [
+        "gh",
+        "issue",
+        "view",
+        str(issue_number),
+        "--json",
+        "title,body,labels,state,url",
+    ]
+    if repo:
+        args.extend(["--repo", repo])
+
+    result = run_command(args)
+    if result.returncode != 0:
+        logging.error(f"Failed to fetch issue: {result.stderr}")
+        return None
+
+    try:
+        return json.loads(result.stdout)
+    except json.JSONDecodeError:
+        logging.exception("Failed to parse issue JSON")
+        return None
+
+
+def parse_tasks_from_issue(body: str) -> list[dict]:
+    """Parse task checkboxes from issue body.
+
+    Returns:
+        List of dicts with 'description' and 'completed' keys
+    """
+    tasks = []
+    for line in body.split("\n"):
+        match = re.match(r"^\s*[-*+]\s+\[([xX ])\]\s+(.+)$", line)
+        if match:
+            completed = match.group(1).lower() == "x"
+            description = match.group(2).strip()
+            tasks.append({"description": description, "completed": completed})
+    return tasks
+
+
+def get_phase_number_from_labels(labels: list[dict]) -> int | None:
+    """Extract phase number from issue labels."""
+    for label in labels:
+        name = label.get("name", "")
+        if name.startswith("phase:"):
+            try:
+                return int(name.split(":")[1])
+            except (IndexError, ValueError):
+                pass
+    return None
+
+
+def check_previous_phases_complete(
+    current_phase: int, plan_label: str, repo: str | None = None
+) -> tuple[bool, list[str]]:
+    """Check if all previous phases are complete.
+
+    Args:
+        current_phase: The current phase number
+        plan_label: The plan label (e.g., 'plan:my-feature')
+        repo: Optional repo in owner/repo format
+
+    Returns:
+        Tuple of (all_complete, list of incomplete phase descriptions)
+    """
+    if current_phase <= 1:
+        return True, []
+
+    incomplete = []
+    for phase_num in range(1, current_phase):
+        # Search for phase issue
+        args = [
+            "gh",
+            "issue",
+            "list",
+            "--label",
+            plan_label,
+            "--label",
+            f"phase:{phase_num}",
+            "--json",
+            "number,state,title",
+            "--state",
+            "all",
+        ]
+        if repo:
+            args.extend(["--repo", repo])
+
+        result = run_command(args)
+        if result.returncode != 0:
+            logging.warning(f"Could not check phase {phase_num}")
+            continue
+
+        try:
+            issues = json.loads(result.stdout)
+            if issues:
+                issue = issues[0]  # Should only be one
+                if issue.get("state") != "CLOSED":
+                    incomplete.append(f"Phase {phase_num}: {issue.get('title', 'Unknown')}")
+        except json.JSONDecodeError:
+            continue
+
+    return len(incomplete) == 0, incomplete
+
+
+# --- Validation Stage ---
+
+
+def run_project_checks() -> ValidationResult:
+    """Run ruff, mypy, and pytest checks.
+
+    Returns:
+        ValidationResult with pass/fail and details
+    """
+    checks = {}
+    errors = []
+    warnings = []
+
+    # Ruff check
+    logging.info("Running ruff check...")
+    result = run_command(["uv", "run", "ruff", "check", "."])
+    ruff_passed = result.returncode == 0
+    checks["ruff"] = ruff_passed
+    if not ruff_passed:
+        errors.append(f"Ruff violations found:\n{result.stdout[:500]}")
+
+    # MyPy check
+    logging.info("Running mypy...")
+    result = run_command(["uv", "run", "mypy", "."])
+    mypy_passed = result.returncode == 0
+    checks["mypy"] = mypy_passed
+    if not mypy_passed:
+        errors.append(f"MyPy errors found:\n{result.stdout[:500]}")
+
+    # Pytest
+    logging.info("Running pytest...")
+    result = run_command(["uv", "run", "pytest", "--tb=short", "-q"])
+    pytest_passed = result.returncode == 0
+    checks["pytest"] = pytest_passed
+    if not pytest_passed:
+        errors.append(f"Test failures:\n{result.stdout[:500]}")
+
+    return ValidationResult(
+        passed=all(checks.values()),
+        checks=checks,
+        errors=errors,
+        warnings=warnings,
+    )
+
+
+def validate_prerequisites(state: OrchestrationState, repo: str | None = None) -> ValidationResult:
+    """Run pre-implementation validation.
+
+    Checks:
+    1. Previous phases are complete
+    2. Project checks pass (ruff, mypy, pytest)
+
+    Args:
+        state: Current orchestration state
+        repo: Optional repo in owner/repo format
+
+    Returns:
+        ValidationResult with pass/fail and details
+    """
+    checks = {}
+    errors = []
+    warnings = []
+
+    # Get issue details
+    issue = get_issue_details(state.issue_number, repo)
+    if not issue:
+        return ValidationResult(
+            passed=False,
+            checks={"issue_exists": False},
+            errors=["Could not fetch issue details"],
+            warnings=[],
+        )
+
+    labels = issue.get("labels", [])
+    phase_number = get_phase_number_from_labels(labels)
+
+    # Find plan label
+    plan_label = None
+    for label in labels:
+        name = label.get("name", "")
+        if name.startswith("plan:"):
+            plan_label = name
+            break
+
+    # Check previous phases (if we know phase number and plan)
+    if phase_number and plan_label:
+        phases_complete, incomplete = check_previous_phases_complete(phase_number, plan_label, repo)
+        checks["previous_phases"] = phases_complete
+        if not phases_complete:
+            errors.append(f"Previous phases not complete: {', '.join(incomplete)}")
+    else:
+        checks["previous_phases"] = True
+        warnings.append("Could not determine phase number, skipping phase dependency check")
+
+    # Run project checks
+    logging.info("Running project validation checks...")
+    project_result = run_project_checks()
+    checks.update(project_result.checks)
+    errors.extend(project_result.errors)
+    warnings.extend(project_result.warnings)
+
+    return ValidationResult(
+        passed=all(checks.values()),
+        checks=checks,
+        errors=errors,
+        warnings=warnings,
+    )
+
+
+# --- Pre-Review Stage ---
+
+
+def pre_review_phase(state: OrchestrationState, repo: str | None = None) -> ReviewResult:
+    """Run pre-implementation architectural review.
+
+    Spawns architecture-reviewer agent to review the phase plan.
+
+    Args:
+        state: Current orchestration state
+        repo: Optional repo in owner/repo format
+
+    Returns:
+        ReviewResult with approval status and findings
+    """
+    # Get issue details for plan context
+    issue = get_issue_details(state.issue_number, repo)
+    if not issue:
+        return ReviewResult(
+            approved=False,
+            findings_critical=1,
+            findings_major=0,
+            findings_low=0,
+            findings_text="Could not fetch issue details for review",
+        )
+
+    title = issue.get("title", "Unknown")
+    body = issue.get("body", "")
+    tasks = parse_tasks_from_issue(body)
+
+    # For now, auto-approve (agent spawning will be added in later phase)
+    # TODO: Spawn architecture-reviewer agent
+    logging.info(f"Pre-reviewing phase plan: {title}")
+    logging.info(f"Found {len(tasks)} tasks in phase")
+
+    # Placeholder: auto-approve if tasks exist
+    if not tasks:
+        return ReviewResult(
+            approved=False,
+            findings_critical=1,
+            findings_major=0,
+            findings_low=0,
+            findings_text="No tasks found in phase issue. Cannot proceed with empty phase.",
+        )
+
+    return ReviewResult(
+        approved=True,
+        findings_critical=0,
+        findings_major=0,
+        findings_low=0,
+        findings_text="Phase plan approved (automated check - agent review pending)",
+        agent_id=None,  # Will be set when agent spawning is implemented
+    )
+
+
+# --- Implementation Stage ---
+
+
+def implement_phase(state: OrchestrationState, repo: str | None = None) -> ImplementationResult:
+    """Execute phase implementation.
+
+    Loads tasks from issue and executes them via TodoWrite integration.
+
+    Args:
+        state: Current orchestration state
+        repo: Optional repo in owner/repo format
+
+    Returns:
+        ImplementationResult with success status and progress
+    """
+    issue = get_issue_details(state.issue_number, repo)
+    if not issue:
+        return ImplementationResult(
+            success=False,
+            tasks_completed=0,
+            tasks_total=0,
+            files_changed=[],
+            error="Could not fetch issue details",
+        )
+
+    tasks = parse_tasks_from_issue(issue.get("body", ""))
+    tasks_total = len(tasks)
+    tasks_completed = sum(1 for t in tasks if t["completed"])
+
+    # Placeholder: In full implementation, this would:
+    # 1. Add incomplete tasks to TodoWrite
+    # 2. Execute each task
+    # 3. Update issue checkboxes
+    # 4. Track progress with checkpoints
+
+    logging.info(f"Implementation stage: {tasks_completed}/{tasks_total} tasks complete")
+
+    # For now, just report current state
+    # TODO: Implement actual task execution
+    return ImplementationResult(
+        success=tasks_completed == tasks_total,
+        tasks_completed=tasks_completed,
+        tasks_total=tasks_total,
+        files_changed=[],  # Will be populated by git diff
+    )
+
+
+# --- Post-Review Stage ---
+
+
+def post_review_implementation(_state: OrchestrationState, _repo: str | None = None) -> ReviewResult:
+    """Run post-implementation code review.
+
+    Uses /review-standard to review the changes.
+
+    Args:
+        _state: Current orchestration state (unused, for future use)
+        _repo: Optional repo in owner/repo format (unused, for future use)
+
+    Returns:
+        ReviewResult with findings
+    """
+    # TODO: Integrate with /review-standard skill
+    # For now, run basic checks
+
+    logging.info("Running post-implementation review...")
+
+    # Check if there are uncommitted changes
+    result = run_command(["git", "diff", "--stat"])
+    changes = result.stdout.strip()
+
+    if not changes:
+        return ReviewResult(
+            approved=True,
+            findings_critical=0,
+            findings_major=0,
+            findings_low=0,
+            findings_text="No changes detected. Implementation may be incomplete.",
+        )
+
+    # Run project checks as basic review
+    validation = run_project_checks()
+
+    if not validation.passed:
+        findings_text = "Code review failed:\n" + "\n".join(validation.errors)
+        return ReviewResult(
+            approved=False,
+            findings_critical=len([c for c, v in validation.checks.items() if not v]),
+            findings_major=0,
+            findings_low=0,
+            findings_text=findings_text,
+        )
+
+    return ReviewResult(
+        approved=True,
+        findings_critical=0,
+        findings_major=0,
+        findings_low=0,
+        findings_text="All checks passed. Ready for commit.",
+    )
+
+
+# --- Fix Cycle Stage ---
+
+
+def fix_review_issues(
+    _state: OrchestrationState,
+    review_result: ReviewResult,
+    _repo: str | None = None,
+) -> bool:
+    """Address review findings.
+
+    For 1-3 issues: fix directly
+    For 5+ issues: spawn parallel fix agents
+
+    Args:
+        _state: Current orchestration state (unused, for future use)
+        review_result: The review result with findings
+        _repo: Optional repo in owner/repo format (unused, for future use)
+
+    Returns:
+        True if fixes were attempted, False if nothing to fix
+    """
+    total_findings = review_result.findings_critical + review_result.findings_major + review_result.findings_low
+
+    if total_findings == 0:
+        logging.info("No findings to fix")
+        return False
+
+    logging.info(f"Attempting to fix {total_findings} review findings...")
+
+    # TODO: Implement actual fix logic
+    # - Parse findings from review_result.findings_text
+    # - For small number: fix directly
+    # - For large number: spawn parallel agents
+
+    return True
+
+
+# --- Results & Commit Stage ---
+
+
+def present_results(state: OrchestrationState, _repo: str | None = None) -> dict:
+    """Generate results summary for user review.
+
+    Args:
+        state: Current orchestration state
+        _repo: Optional repo in owner/repo format (unused, for future use)
+
+    Returns:
+        Dictionary with results summary
+    """
+    # Get git diff stats
+    result = run_command(["git", "diff", "--stat", "HEAD"])
+    diff_stat = result.stdout.strip()
+
+    # Get list of changed files
+    result = run_command(["git", "diff", "--name-only", "HEAD"])
+    changed_files = [f for f in result.stdout.strip().split("\n") if f]
+
+    return {
+        "issue_number": state.issue_number,
+        "tasks_completed": state.tasks_completed,
+        "tasks_total": state.tasks_total,
+        "review_cycles": state.review_cycles,
+        "files_changed": len(changed_files),
+        "diff_stat": diff_stat,
+        "state": state.state.value,
+    }
+
+
+def create_commit(state: OrchestrationState, repo: str | None = None) -> bool:
+    """Create a commit for the completed phase.
+
+    Args:
+        state: Current orchestration state
+        repo: Optional repo in owner/repo format
+
+    Returns:
+        True if commit was created successfully
+    """
+    issue = get_issue_details(state.issue_number, repo)
+    title = issue.get("title", f"Phase #{state.issue_number}") if issue else f"Phase #{state.issue_number}"
+
+    # Stage all changes
+    result = run_command(["git", "add", "-A"])
+    if result.returncode != 0:
+        logging.error(f"Failed to stage changes: {result.stderr}")
+        return False
+
+    # Create commit message
+    commit_msg = f"""feat: {title}
+
+Completes phase #{state.issue_number}
+
+Tasks completed: {state.tasks_completed}/{state.tasks_total}
+Review cycles: {state.review_cycles}
+
+Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+"""
+
+    # Create commit using heredoc
+    result = run_command(["git", "commit", "-m", commit_msg])
+    if result.returncode != 0:
+        logging.error(f"Failed to create commit: {result.stderr}")
+        return False
+
+    logging.info("Commit created successfully")
+    return True
+
+
+# --- State Handler Functions ---
+
+
+def _handle_pending(
+    _state: OrchestrationState,
+    _repo: str | None,
+    _dry_run: bool,
+) -> PhaseState:
+    """Handle PENDING state - transition to pre-validation."""
+    return PhaseState.PRE_VALIDATION
+
+
+def _handle_pre_validation(
+    state: OrchestrationState,
+    repo: str | None,
+    _dry_run: bool,
+) -> PhaseState | tuple[PhaseState, str]:
+    """Handle PRE_VALIDATION state - run prerequisite checks."""
+    logging.info("=== Pre-Validation Stage ===")
+    result = validate_prerequisites(state, repo)
+    state.add_checkpoint("pre_validation", result.passed, details={"checks": result.checks})
+
+    if result.passed:
+        logging.info("Pre-validation passed")
+        return PhaseState.PRE_REVIEW
+
+    logging.error("Pre-validation failed")
+    for error in result.errors:
+        logging.error(f"  {error}")
+    return PhaseState.BLOCKED, "\n".join(result.errors)
+
+
+def _handle_pre_review(
+    state: OrchestrationState,
+    repo: str | None,
+    _dry_run: bool,
+) -> PhaseState | tuple[PhaseState, str]:
+    """Handle PRE_REVIEW state - architectural review of phase plan."""
+    logging.info("=== Pre-Review Stage ===")
+    result = pre_review_phase(state, repo)
+    state.add_checkpoint(
+        "pre_review",
+        result.approved,
+        agent_id=result.agent_id,
+        details={"findings": result.findings_text},
+    )
+
+    if result.approved:
+        logging.info("Pre-review approved")
+        return PhaseState.IMPLEMENTING
+
+    logging.error("Pre-review rejected")
+    logging.error(f"  {result.findings_text}")
+    return PhaseState.BLOCKED, result.findings_text
+
+
+def _handle_implementing(
+    state: OrchestrationState,
+    repo: str | None,
+    _dry_run: bool,
+) -> PhaseState | tuple[PhaseState, str]:
+    """Handle IMPLEMENTING state - execute phase tasks."""
+    logging.info("=== Implementation Stage ===")
+    result = implement_phase(state, repo)
+    state.tasks_total = result.tasks_total
+    state.tasks_completed = result.tasks_completed
+    state.implementation_progress = (
+        int(result.tasks_completed / result.tasks_total * 100) if result.tasks_total > 0 else 0
+    )
+    state.add_checkpoint(
+        "implementation",
+        result.success,
+        details={
+            "tasks_completed": result.tasks_completed,
+            "tasks_total": result.tasks_total,
+        },
+    )
+
+    if result.success:
+        logging.info("Implementation complete")
+        return PhaseState.POST_REVIEW
+
+    logging.info(f"Implementation in progress: {result.tasks_completed}/{result.tasks_total}")
+    blocked_reason = f"Implementation incomplete: {result.tasks_completed}/{result.tasks_total} tasks done"
+    return PhaseState.BLOCKED, blocked_reason
+
+
+def _handle_post_review(
+    state: OrchestrationState,
+    repo: str | None,
+    _dry_run: bool,
+) -> PhaseState:
+    """Handle POST_REVIEW state - code review of implementation."""
+    logging.info("=== Post-Review Stage ===")
+    result = post_review_implementation(state, repo)
+    state.add_checkpoint(
+        "post_review",
+        result.approved,
+        agent_id=result.agent_id,
+        details={
+            "critical": result.findings_critical,
+            "major": result.findings_major,
+            "low": result.findings_low,
+        },
+    )
+
+    if result.approved:
+        logging.info("Post-review passed")
+        return PhaseState.COMPLETE
+
+    logging.warning("Post-review found issues")
+    return PhaseState.FIXING
+
+
+def _handle_fixing(
+    state: OrchestrationState,
+    repo: str | None,
+    _dry_run: bool,
+) -> PhaseState | tuple[PhaseState, str]:
+    """Handle FIXING state - address review findings."""
+    logging.info("=== Fix Cycle Stage ===")
+    post_review_cp = state.checkpoints.get("post_review")
+    if post_review_cp:
+        review_result = ReviewResult(
+            approved=False,
+            findings_critical=post_review_cp.details.get("critical", 0),
+            findings_major=post_review_cp.details.get("major", 0),
+            findings_low=post_review_cp.details.get("low", 0),
+            findings_text="",
+        )
+        fix_review_issues(state, review_result, repo)
+
+    if state.increment_review_cycle():
+        logging.info(f"Review cycle {state.review_cycles}/{state.max_review_cycles}")
+        return PhaseState.RE_REVIEW
+
+    logging.error("Review cycle limit reached")
+    blocked_reason = f"Review cycle limit reached ({state.review_cycles}/{state.max_review_cycles})"
+    return PhaseState.BLOCKED, blocked_reason
+
+
+def _handle_re_review(
+    state: OrchestrationState,
+    repo: str | None,
+    _dry_run: bool,
+) -> PhaseState:
+    """Handle RE_REVIEW state - re-review after fixes."""
+    logging.info("=== Re-Review Stage ===")
+    result = post_review_implementation(state, repo)
+    state.add_checkpoint(
+        f"re_review_{state.review_cycles}",
+        result.approved,
+        details={
+            "critical": result.findings_critical,
+            "major": result.findings_major,
+            "low": result.findings_low,
+        },
+    )
+
+    if result.approved:
+        logging.info("Re-review passed")
+        return PhaseState.COMPLETE
+
+    logging.warning("Re-review found issues, continuing fix cycle")
+    return PhaseState.FIXING
+
+
+def _handle_complete(
+    state: OrchestrationState,
+    repo: str | None,
+    dry_run: bool,
+) -> int:
+    """Handle COMPLETE state - present results and return success."""
+    logging.info("=== Orchestration Complete ===")
+    results = present_results(state, repo)
+    print("\n" + "=" * 50)
+    print("PHASE ORCHESTRATION COMPLETE")
+    print("=" * 50)
+    print(f"Issue: #{results['issue_number']}")
+    print(f"Tasks: {results['tasks_completed']}/{results['tasks_total']}")
+    print(f"Review cycles: {results['review_cycles']}")
+    print(f"Files changed: {results['files_changed']}")
+    print()
+    if results["diff_stat"]:
+        print("Changes:")
+        print(results["diff_stat"])
+    print("=" * 50)
+
+    if not dry_run:
+        # TODO: Prompt for user signoff before committing
+        # For now, just report completion
+        pass
+
+    return 0
+
+
+def _handle_blocked(
+    state: OrchestrationState,
+    _repo: str | None,
+    _dry_run: bool,
+) -> int:
+    """Handle BLOCKED state - report block and return blocked exit code."""
+    logging.warning(f"Orchestration BLOCKED: {state.blocked_reason}")
+    print("\n" + "=" * 50)
+    print("ORCHESTRATION BLOCKED")
+    print("=" * 50)
+    print(f"Reason: {state.blocked_reason}")
+    print()
+    print("To resume after addressing the issue:")
+    print(f"  /orchestrate-phase {state.issue_number} --resume")
+    print("=" * 50)
+    return 1
+
+
+def _handle_failed(
+    _state: OrchestrationState,
+    _repo: str | None,
+    _dry_run: bool,
+) -> int:
+    """Handle FAILED state - return error exit code."""
+    logging.error("Orchestration FAILED")
+    return 2
+
+
+# Type alias for handler return types
+HandlerResult = PhaseState | tuple[PhaseState, str] | int
+
+# Handler function signature
+StateHandler = Callable[
+    [OrchestrationState, str | None, bool],
+    HandlerResult,
+]
+
+# State machine dispatch table
+STATE_HANDLERS: dict[PhaseState, StateHandler] = {
+    PhaseState.PENDING: _handle_pending,
+    PhaseState.PRE_VALIDATION: _handle_pre_validation,
+    PhaseState.PRE_REVIEW: _handle_pre_review,
+    PhaseState.IMPLEMENTING: _handle_implementing,
+    PhaseState.POST_REVIEW: _handle_post_review,
+    PhaseState.FIXING: _handle_fixing,
+    PhaseState.RE_REVIEW: _handle_re_review,
+    PhaseState.COMPLETE: _handle_complete,
+    PhaseState.BLOCKED: _handle_blocked,
+    PhaseState.FAILED: _handle_failed,
+}
+
+
+# --- Main Workflow ---
+
+
+def run_orchestration(
+    issue_number: int,
+    repo: str | None = None,
+    resume: bool = False,
+    dry_run: bool = False,
+) -> int:
+    """Run the orchestration workflow for a phase.
+
+    Uses a state machine pattern with handler functions for each state.
+    Handlers return either:
+    - PhaseState: transition to that state
+    - tuple[PhaseState, str]: transition with reason (for BLOCKED)
+    - int: terminal state, return as exit code
+
+    Args:
+        issue_number: The GitHub issue number
+        repo: Optional repo in owner/repo format
+        resume: If True, resume from existing state
+        dry_run: If True, don't make changes
+
+    Returns:
+        Exit code (0 = success, 1 = blocked, 2 = error)
+    """
+    # Load or create state
+    if resume or state_exists(issue_number, repo):
+        state = load_state(issue_number, repo)
+        if not state:
+            logging.error(f"No orchestration state found for issue #{issue_number}")
+            return 2
+        logging.info(f"Resuming orchestration from state: {state.state.value}")
+    else:
+        state = create_initial_state(issue_number)
+        logging.info(f"Starting new orchestration for issue #{issue_number}")
+
+    # Main workflow loop using state machine dispatch
+    while True:
+        handler = STATE_HANDLERS.get(state.state)
+        if handler is None:
+            logging.error(f"No handler for state: {state.state.value}")
+            return 2
+
+        result = handler(state, repo, dry_run)
+
+        # Terminal state - handler returns exit code
+        if isinstance(result, int):
+            return result
+
+        # State transition
+        if isinstance(result, tuple):
+            # Transition with reason (for BLOCKED state)
+            next_state, reason = result
+            state.transition_to(next_state, reason=reason)
+        else:
+            # Simple transition
+            state.transition_to(result)
+
+        save_state(state, repo)
+
+
+def show_status(issue_number: int, repo: str | None = None) -> int:
+    """Show orchestration status for an issue.
+
+    Args:
+        issue_number: The GitHub issue number
+        repo: Optional repo in owner/repo format
+
+    Returns:
+        Exit code (0 = found, 1 = not found)
+    """
+    state = load_state(issue_number, repo)
+    if not state:
+        print(f"No orchestration state found for issue #{issue_number}")
+        return 1
+
+    print()
+    print(f"Orchestration Status: Issue #{state.issue_number}")
+    print("=" * 50)
+    print(f"State: {state.state.value.upper()}")
+    print(f"Started: {state.started}")
+    print(f"Updated: {state.updated}")
+    print()
+
+    print("Progress:")
+    stages = [
+        "pre_validation",
+        "pre_review",
+        "implementation",
+        "post_review",
+    ]
+    for stage in stages:
+        cp = state.checkpoints.get(stage)
+        if cp:
+            status = "✓" if cp.passed else "✗"
+            print(f"  {status} {stage}")
+        else:
+            print(f"  ⏸ {stage}")
+
+    if state.review_cycles > 0:
+        print(f"\nReview cycles: {state.review_cycles}/{state.max_review_cycles}")
+
+    if state.blocked_reason:
+        print(f"\nBlocked: {state.blocked_reason}")
+
+    print()
+    return 0
+
+
+def pause_orchestration(issue_number: int, repo: str | None = None) -> int:
+    """Pause orchestration for an issue.
+
+    Args:
+        issue_number: The GitHub issue number
+        repo: Optional repo in owner/repo format
+
+    Returns:
+        Exit code
+    """
+    state = load_state(issue_number, repo)
+    if not state:
+        print(f"No orchestration state found for issue #{issue_number}")
+        return 1
+
+    if state.state in (PhaseState.COMPLETE, PhaseState.FAILED):
+        print(f"Cannot pause: orchestration is {state.state.value}")
+        return 1
+
+    state.transition_to(PhaseState.BLOCKED, reason="Paused by user")
+    save_state(state, repo)
+    print(f"Orchestration paused for issue #{issue_number}")
+    return 0
+
+
+def abort_orchestration(issue_number: int, repo: str | None = None) -> int:
+    """Abort orchestration for an issue.
+
+    Args:
+        issue_number: The GitHub issue number
+        repo: Optional repo in owner/repo format
+
+    Returns:
+        Exit code
+    """
+    state = load_state(issue_number, repo)
+    if not state:
+        print(f"No orchestration state found for issue #{issue_number}")
+        return 1
+
+    # Delete local state
+    delete_state_locally(issue_number)
+    print(f"Orchestration aborted for issue #{issue_number}")
+    print("Note: GitHub state comment preserved for reference")
+    return 0
+
+
+def main() -> int:
+    """Main entry point."""
+    parser = argparse.ArgumentParser(
+        description="Phase Orchestration Engine",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  %(prog)s 52                    Start orchestration for issue #52
+  %(prog)s 52 --resume           Resume from last checkpoint
+  %(prog)s 52 --status           Show current status
+  %(prog)s 52 --pause            Pause orchestration
+  %(prog)s 52 --abort            Abort and cleanup
+  %(prog)s 52 --dry-run          Preview without making changes
+""",
+    )
+    parser.add_argument("issue_number", type=int, help="GitHub issue number")
+    parser.add_argument("--repo", help="Repository in owner/repo format")
+    parser.add_argument("--resume", action="store_true", help="Resume from checkpoint")
+    parser.add_argument("--status", action="store_true", help="Show status")
+    parser.add_argument("--pause", action="store_true", help="Pause orchestration")
+    parser.add_argument("--abort", action="store_true", help="Abort orchestration")
+    parser.add_argument("--dry-run", action="store_true", help="Preview only")
+    parser.add_argument("--debug", action="store_true", help="Enable debug logging")
+
+    args = parser.parse_args()
+
+    if args.debug:
+        logging.getLogger().setLevel(logging.DEBUG)
+
+    # Auto-detect repo if not specified
+    repo = args.repo or get_repo_from_remote()
+
+    # Dispatch to appropriate function
+    if args.status:
+        return show_status(args.issue_number, repo)
+    if args.pause:
+        return pause_orchestration(args.issue_number, repo)
+    if args.abort:
+        return abort_orchestration(args.issue_number, repo)
+    return run_orchestration(
+        args.issue_number,
+        repo,
+        resume=args.resume,
+        dry_run=args.dry_run,
+    )
+
+
+if __name__ == "__main__":
+    sys.exit(main())

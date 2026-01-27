@@ -15,7 +15,7 @@ import logging
 import re
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import yaml
@@ -24,6 +24,10 @@ import yaml
 sys.path.insert(0, str(Path(__file__).parent))
 
 from markdown_parser import MarkdownParser
+
+# Constants
+FRONTMATTER_PARTS_COUNT = 3
+COMPLETION_THRESHOLD = 100
 
 # Configure logging
 logging.basicConfig(
@@ -58,23 +62,15 @@ def save_frontmatter(plan_path: Path, frontmatter: dict) -> None:
 
     if content.startswith("---"):
         parts = content.split("---", 2)
-        if len(parts) >= 3:
+        if len(parts) >= FRONTMATTER_PARTS_COUNT:
             new_content = (
-                "---\n"
-                + yaml.dump(frontmatter, default_flow_style=False, sort_keys=False)
-                + "---"
-                + parts[2]
+                "---\n" + yaml.dump(frontmatter, default_flow_style=False, sort_keys=False) + "---" + parts[2]
             )
         else:
             return  # Malformed frontmatter
     else:
         # No frontmatter, add it
-        new_content = (
-            "---\n"
-            + yaml.dump(frontmatter, default_flow_style=False, sort_keys=False)
-            + "---\n\n"
-            + content
-        )
+        new_content = "---\n" + yaml.dump(frontmatter, default_flow_style=False, sort_keys=False) + "---\n\n" + content
 
     with open(plan_path, "w") as f:
         f.write(new_content)
@@ -95,7 +91,7 @@ def calculate_progress(plan_path: Path) -> dict:
     # Remove frontmatter for counting
     if content.startswith("---"):
         parts = content.split("---", 2)
-        if len(parts) >= 3:
+        if len(parts) >= FRONTMATTER_PARTS_COUNT:
             content = parts[2]
 
     total = len(re.findall(r"- \[[ x]\]", content))
@@ -128,7 +124,7 @@ def calculate_phase_progress(plan_path: Path, phase_name: str | None) -> float:
     # Remove frontmatter
     if content.startswith("---"):
         parts = content.split("---", 2)
-        if len(parts) >= 3:
+        if len(parts) >= FRONTMATTER_PARTS_COUNT:
             content = parts[2]
 
     # Find phase section
@@ -173,7 +169,7 @@ def find_phases(plan_path: Path) -> list[dict]:
     # Remove frontmatter
     if content.startswith("---"):
         parts = content.split("---", 2)
-        if len(parts) >= 3:
+        if len(parts) >= FRONTMATTER_PARTS_COUNT:
             content = parts[2]
 
     phases = []
@@ -196,12 +192,14 @@ def find_phases(plan_path: Path) -> list[dict]:
         total = len(re.findall(r"- \[[ x]\]", phase_content))
         completed = len(re.findall(r"- \[x\]", phase_content))
 
-        phases.append({
-            "name": phase_name,
-            "total": total,
-            "completed": completed,
-            "progress": (completed / total * 100) if total > 0 else 100.0,
-        })
+        phases.append(
+            {
+                "name": phase_name,
+                "total": total,
+                "completed": completed,
+                "progress": (completed / total * 100) if total > 0 else 100.0,
+            }
+        )
 
     return phases
 
@@ -273,16 +271,15 @@ def check_plan_completion(plan_path: Path) -> bool:
     # Has sub-plans? Check those instead
     sub_plans = frontmatter.get("sub_plans", [])
     if sub_plans:
-        all_complete = all(
+        return all(
             get_subplan_status(Path(sp.get("path", "")), plan_path) == "completed"
             for sp in sub_plans
             if sp.get("path")
         )
-        return all_complete
 
     # No sub-plans? Check progress
     progress = calculate_progress(plan_path)
-    return progress["progress"] >= 100
+    return progress["progress"] >= COMPLETION_THRESHOLD
 
 
 def detect_phase_transition(plan_path: Path) -> str | None:
@@ -314,7 +311,7 @@ def detect_phase_transition(plan_path: Path) -> str | None:
     # Calculate phase-specific progress
     phase_progress = calculate_phase_progress(plan_path, current)
 
-    if phase_progress >= 100:
+    if phase_progress >= COMPLETION_THRESHOLD:
         return find_next_phase(plan_path, current)
     return None
 
@@ -367,7 +364,7 @@ def mark_complete(plan_path: Path, dry_run: bool = False) -> None:
     frontmatter = load_frontmatter(plan_path)
 
     frontmatter["status"] = "completed"
-    frontmatter["completed"] = datetime.now(timezone.utc).isoformat()
+    frontmatter["completed"] = datetime.now(UTC).isoformat()
 
     if not dry_run:
         save_frontmatter(plan_path, frontmatter)
@@ -400,7 +397,11 @@ def update_phase(plan_path: Path, new_phase: str, dry_run: bool = False) -> None
         logging.info(f"Would transition: {old_phase} → {new_phase}")
 
 
-def trigger_phase_review(plan_path: Path, phase_name: str, dry_run: bool = False) -> bool:
+def trigger_phase_review(
+    plan_path: Path,  # noqa: ARG001 - Reserved for future workspace detection
+    phase_name: str,
+    dry_run: bool = False,
+) -> bool:
     """Trigger code review for completed phase.
 
     Args:
@@ -417,13 +418,6 @@ def trigger_phase_review(plan_path: Path, phase_name: str, dry_run: bool = False
 
     logging.info(f"Triggering review for: {phase_name}")
 
-    # Get workspace from plan path
-    workspace = None
-    if "plans" in str(plan_path):
-        # Try to find workspace from frontmatter
-        frontmatter = load_frontmatter(plan_path)
-        workspace = frontmatter.get("workspace")
-
     # Build review command
     # Use /review-quick for phase completion (lighter than thorough)
     review_msg = f"Phase completed: {phase_name}. Review changes before advancing."
@@ -434,10 +428,11 @@ def trigger_phase_review(plan_path: Path, phase_name: str, dry_run: bool = False
         # may run in a context without Claude Code access
         logging.info(f"Review requested: {review_msg}")
         logging.info("→ Run '/review-quick' to review phase changes")
-        return True
     except Exception as e:
         logging.warning(f"Could not trigger review: {e}")
         return False
+    else:
+        return True
 
 
 def sync_status_to_notion(plan_path: Path, dry_run: bool = False) -> bool:
@@ -462,12 +457,13 @@ def sync_status_to_notion(plan_path: Path, dry_run: bool = False) -> bool:
         logging.info(f"Would sync status to Notion: {notion_page_id}")
         return True
 
-    logging.info(f"Syncing status to Notion...")
+    logging.info("Syncing status to Notion...")
 
     try:
         # Use existing sync script
-        result = subprocess.run(
-            [
+        # S603/S607: subprocess call is safe - only calling trusted sync_notion_plan.py script
+        result = subprocess.run(  # noqa: S603
+            [  # noqa: S607
                 "python3",
                 str(Path(__file__).parent / "sync_notion_plan.py"),
                 "--update-progress",
@@ -476,21 +472,19 @@ def sync_status_to_notion(plan_path: Path, dry_run: bool = False) -> bool:
             capture_output=True,
             text=True,
             timeout=30,
+            check=False,  # We check returncode manually
         )
 
         if result.returncode == 0:
             logging.info("✓ Synced to Notion")
             return True
-        else:
-            logging.warning(f"Notion sync failed: {result.stderr}")
-            return False
-
+        logging.warning(f"Notion sync failed: {result.stderr}")
     except subprocess.TimeoutExpired:
         logging.warning("Notion sync timed out")
-        return False
     except Exception as e:
         logging.warning(f"Notion sync error: {e}")
-        return False
+
+    return False
 
 
 def update_lifecycle(
@@ -547,9 +541,7 @@ def update_lifecycle(
 
         # Trigger review for completed phase
         if auto_review and old_phase:
-            actions["review_triggered"] = trigger_phase_review(
-                plan_path, old_phase, dry_run=dry_run
-            )
+            actions["review_triggered"] = trigger_phase_review(plan_path, old_phase, dry_run=dry_run)
 
     # Check for plan completion
     if check_plan_completion(plan_path):
@@ -594,20 +586,24 @@ def scan_plans(plans_dir: Path) -> list[dict]:
             progress = calculate_progress(md_file)
 
             # Check for mismatches
-            if progress["progress"] >= 100 and status != "completed":
-                issues.append({
-                    "file": str(md_file),
-                    "issue": "progress_status_mismatch",
-                    "details": f"Progress: {progress['progress']:.0f}%, Status: {status}",
-                    "suggested_action": "mark_complete",
-                })
-            elif status == "completed" and progress["progress"] < 100:
-                issues.append({
-                    "file": str(md_file),
-                    "issue": "premature_completion",
-                    "details": f"Status: completed, Progress: {progress['progress']:.0f}%",
-                    "suggested_action": "revert_to_in_progress",
-                })
+            if progress["progress"] >= COMPLETION_THRESHOLD and status != "completed":
+                issues.append(
+                    {
+                        "file": str(md_file),
+                        "issue": "progress_status_mismatch",
+                        "details": f"Progress: {progress['progress']:.0f}%, Status: {status}",
+                        "suggested_action": "mark_complete",
+                    }
+                )
+            elif status == "completed" and progress["progress"] < COMPLETION_THRESHOLD:
+                issues.append(
+                    {
+                        "file": str(md_file),
+                        "issue": "premature_completion",
+                        "details": f"Status: completed, Progress: {progress['progress']:.0f}%",
+                        "suggested_action": "revert_to_in_progress",
+                    }
+                )
 
         except Exception as e:
             logging.debug(f"Skipping {md_file}: {e}")
@@ -616,54 +612,92 @@ def scan_plans(plans_dir: Path) -> list[dict]:
     return issues
 
 
+def _create_argument_parser() -> argparse.ArgumentParser:
+    """Create and configure argument parser."""
+    parser = argparse.ArgumentParser(description="Manage plan lifecycle (completion, phase transitions, etc.)")
+    parser.add_argument("plan_file", nargs="?", help="Path to plan markdown file")
+    parser.add_argument("--check", action="store_true", help="Check plan status without making changes")
+    parser.add_argument("--update", action="store_true", help="Update lifecycle (completion, phase transitions)")
+    parser.add_argument("--scan", type=str, metavar="DIR", help="Scan directory for plans with stale status")
+    parser.add_argument("--no-review", action="store_true", help="Don't trigger review on phase completion")
+    parser.add_argument("--no-sync", action="store_true", help="Don't auto-sync to Notion")
+    parser.add_argument("--dry-run", action="store_true", help="Show what would change without making changes")
+    parser.add_argument("--verbose", "-v", action="store_true", help="Enable verbose logging")
+    return parser
+
+
+def _handle_scan(scan_dir: str) -> int:
+    """Handle --scan mode."""
+    issues = scan_plans(scan_dir)
+    if not issues:
+        print("✓ No stale plans found")
+        return 0
+
+    print(f"Found {len(issues)} plan(s) with status issues:\n")
+    for issue in issues:
+        print(f"  {issue['file']}")
+        print(f"    Issue: {issue['issue']}")
+        print(f"    Details: {issue['details']}")
+        print(f"    Suggested: {issue['suggested_action']}")
+        print()
+    return 1
+
+
+def _handle_check(plan_path: Path) -> int:
+    """Handle --check mode."""
+    frontmatter = load_frontmatter(plan_path)
+    progress = calculate_progress(plan_path)
+    status = frontmatter.get("status", "unknown")
+    current_phase = frontmatter.get("current_phase")
+
+    print(f"Plan: {plan_path.name}")
+    print(f"  Status: {status}")
+    print(f"  Progress: {progress['progress']:.0f}% ({progress['completed']}/{progress['total']} todos)")
+    if current_phase:
+        phase_name = current_phase if isinstance(current_phase, str) else current_phase.get("name")
+        print(f"  Current Phase: {phase_name}")
+
+    # Check what would happen
+    should_complete = check_plan_completion(plan_path)
+    next_phase = detect_phase_transition(plan_path)
+
+    if should_complete:
+        print("\n  → Plan should be marked COMPLETE")
+    if next_phase:
+        print(f"\n  → Ready to advance to: {next_phase}")
+    return 0
+
+
+def _handle_update(plan_path: Path, no_review: bool, no_sync: bool, dry_run: bool) -> int:
+    """Handle --update mode."""
+    actions = update_lifecycle(
+        plan_path,
+        auto_review=not no_review,
+        auto_sync=not no_sync,
+        dry_run=dry_run,
+    )
+
+    if not any(actions.values()):
+        print("✓ No lifecycle changes needed")
+        return 0
+
+    print("\nLifecycle actions:")
+    if actions["phase_transitioned"]:
+        print(f"  ✓ Advanced to phase: {actions['new_phase']}")
+    if actions["plan_completed"]:
+        print("  ✓ Plan marked complete")
+    if actions["parent_updated"]:
+        print("  ✓ Parent plan updated")
+    if actions["review_triggered"]:
+        print("  ✓ Review triggered")
+    if actions["notion_synced"]:
+        print("  ✓ Synced to Notion")
+    return 0
+
+
 def main() -> None:
     """CLI for plan lifecycle management."""
-    parser = argparse.ArgumentParser(
-        description="Manage plan lifecycle (completion, phase transitions, etc.)"
-    )
-
-    parser.add_argument(
-        "plan_file",
-        nargs="?",
-        help="Path to plan markdown file",
-    )
-    parser.add_argument(
-        "--check",
-        action="store_true",
-        help="Check plan status without making changes",
-    )
-    parser.add_argument(
-        "--update",
-        action="store_true",
-        help="Update lifecycle (completion, phase transitions)",
-    )
-    parser.add_argument(
-        "--scan",
-        type=str,
-        metavar="DIR",
-        help="Scan directory for plans with stale status",
-    )
-    parser.add_argument(
-        "--no-review",
-        action="store_true",
-        help="Don't trigger review on phase completion",
-    )
-    parser.add_argument(
-        "--no-sync",
-        action="store_true",
-        help="Don't auto-sync to Notion",
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Show what would change without making changes",
-    )
-    parser.add_argument(
-        "--verbose", "-v",
-        action="store_true",
-        help="Enable verbose logging",
-    )
-
+    parser = _create_argument_parser()
     args = parser.parse_args()
 
     if args.verbose:
@@ -671,20 +705,7 @@ def main() -> None:
 
     # Scan mode
     if args.scan:
-        issues = scan_plans(args.scan)
-        if not issues:
-            print("✓ No stale plans found")
-            sys.exit(0)
-
-        print(f"Found {len(issues)} plan(s) with status issues:\n")
-        for issue in issues:
-            print(f"  {issue['file']}")
-            print(f"    Issue: {issue['issue']}")
-            print(f"    Details: {issue['details']}")
-            print(f"    Suggested: {issue['suggested_action']}")
-            print()
-
-        sys.exit(1 if issues else 0)
+        sys.exit(_handle_scan(args.scan))
 
     # Require plan file for other modes
     if not args.plan_file:
@@ -694,54 +715,11 @@ def main() -> None:
 
     # Check mode
     if args.check:
-        frontmatter = load_frontmatter(plan_path)
-        progress = calculate_progress(plan_path)
-        status = frontmatter.get("status", "unknown")
-        current_phase = frontmatter.get("current_phase")
-
-        print(f"Plan: {plan_path.name}")
-        print(f"  Status: {status}")
-        print(f"  Progress: {progress['progress']:.0f}% ({progress['completed']}/{progress['total']} todos)")
-        if current_phase:
-            phase_name = current_phase if isinstance(current_phase, str) else current_phase.get("name")
-            print(f"  Current Phase: {phase_name}")
-
-        # Check what would happen
-        should_complete = check_plan_completion(plan_path)
-        next_phase = detect_phase_transition(plan_path)
-
-        if should_complete:
-            print("\n  → Plan should be marked COMPLETE")
-        if next_phase:
-            print(f"\n  → Ready to advance to: {next_phase}")
-
-        sys.exit(0)
+        sys.exit(_handle_check(plan_path))
 
     # Update mode
     if args.update:
-        actions = update_lifecycle(
-            plan_path,
-            auto_review=not args.no_review,
-            auto_sync=not args.no_sync,
-            dry_run=args.dry_run,
-        )
-
-        if not any(actions.values()):
-            print("✓ No lifecycle changes needed")
-        else:
-            print("\nLifecycle actions:")
-            if actions["phase_transitioned"]:
-                print(f"  ✓ Advanced to phase: {actions['new_phase']}")
-            if actions["plan_completed"]:
-                print("  ✓ Plan marked complete")
-            if actions["parent_updated"]:
-                print("  ✓ Parent plan updated")
-            if actions["review_triggered"]:
-                print("  ✓ Review triggered")
-            if actions["notion_synced"]:
-                print("  ✓ Synced to Notion")
-
-        sys.exit(0)
+        sys.exit(_handle_update(plan_path, args.no_review, args.no_sync, args.dry_run))
 
     # Default: show help
     parser.print_help()

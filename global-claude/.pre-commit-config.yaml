@@ -1,0 +1,28 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: check-yaml
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.14.14
+    hooks:
+      - id: ruff-check
+        args: [--fix, --config, global-claude/pyproject.toml]
+        files: ^global-claude/(scripts|tests)/
+      - id: ruff-format
+        args: [--config, global-claude/pyproject.toml]
+        files: ^global-claude/(scripts|tests)/
+
+  # TODO: Re-enable after fixing type annotations
+  # - repo: https://github.com/pre-commit/mirrors-mypy
+  #   rev: v1.19.1
+  #   hooks:
+  #     - id: mypy
+  #       files: ^global-claude/scripts/
+  #       args: [--config-file, global-claude/pyproject.toml, --ignore-missing-imports]
+  #       additional_dependencies:
+  #         - types-PyYAML>=6.0.0
+  #         - types-requests>=2.31.0

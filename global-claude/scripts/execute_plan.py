@@ -13,7 +13,7 @@ import argparse
 import json
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import yaml
@@ -24,11 +24,270 @@ sys.path.insert(0, str(Path(__file__).parent))
 from markdown_parser import MarkdownParser
 from validate_plan_standard import PlanValidator
 
+# Constants
+MIN_TASKS_FOR_SUBSECTION_EXTRACTION = 3
+MIN_TASKS_FOR_BULLET_EXTRACTION = 2
+VALIDATION_SCORE_THRESHOLD = 70
+MAX_TASKS_DEFAULT = 6
 
-def resolve_phase(
-    phase_name: str,
-    plan_file: Path
-) -> dict | None:
+# Non-task headings to skip during subsection extraction
+NON_TASK_HEADINGS = frozenset(
+    ["overview", "summary", "description", "background", "context", "notes", "references", "examples"]
+)
+
+
+class PhaseResolver:
+    """Resolves phase information from sub-plans or main plan content."""
+
+    def __init__(self, plan_file: Path, parser: MarkdownParser) -> None:
+        """Initialize resolver with plan file and parser.
+
+        Args:
+            plan_file: Path to main plan file
+            parser: MarkdownParser instance for parsing markdown files
+        """
+        self.plan_file = plan_file
+        self.plan_dir = plan_file.parent
+        self.parser = parser
+
+    def _resolve_from_subplans(
+        self,
+        phase_name: str,
+        sub_plans: list[dict],
+    ) -> dict | None:
+        """Search for phase in sub-plan files.
+
+        Args:
+            phase_name: Phase name to search for (case-insensitive partial match)
+            sub_plans: List of sub-plan metadata from frontmatter
+
+        Returns:
+            Phase info dict if found, None otherwise
+        """
+        for sub_plan in sub_plans:
+            title = sub_plan.get("title", "")
+            path = sub_plan.get("path", "")
+
+            if phase_name.lower() not in title.lower():
+                continue
+
+            sub_plan_file = self.plan_dir / path
+            if not sub_plan_file.exists():
+                print(f"⚠️  Sub-plan file not found: {sub_plan_file}")
+                continue
+
+            try:
+                sub_parsed = self.parser.parse_file(sub_plan_file)
+                sub_frontmatter = sub_parsed.frontmatter or {}
+
+                return {
+                    "name": title,
+                    "file": sub_plan_file,
+                    "content": sub_parsed.raw_content,
+                    "is_subplan": True,
+                    "sub_plan_id": sub_frontmatter.get("sub_plan_id", ""),
+                    "frontmatter": sub_frontmatter,
+                }
+            except Exception as e:
+                print(f"⚠️  Failed to parse sub-plan {sub_plan_file}: {e}")
+                continue
+
+        return None
+
+    def _resolve_from_content(
+        self,
+        phase_name: str,
+        content: str,
+        frontmatter: dict,
+    ) -> dict | None:
+        """Search for phase in main plan content.
+
+        Args:
+            phase_name: Phase name to search for (case-insensitive partial match)
+            content: Raw markdown content of main plan
+            frontmatter: Parsed frontmatter from main plan
+
+        Returns:
+            Phase info dict if found, None otherwise
+        """
+        phase_pattern = r"^## (Phase [^#\n]+)$"
+        lines = content.split("\n")
+
+        for i, line in enumerate(lines):
+            match = re.match(phase_pattern, line)
+            if not match:
+                continue
+
+            title = match.group(1).strip()
+            if phase_name.lower() not in title.lower():
+                continue
+
+            # Extract content until next ## heading or EOF
+            content_start = i + 1
+            content_end = len(lines)
+
+            for j in range(content_start, len(lines)):
+                if re.match(r"^## ", lines[j]):
+                    content_end = j
+                    break
+
+            phase_content = "\n".join(lines[content_start:content_end]).strip()
+
+            return {
+                "name": title,
+                "file": self.plan_file,
+                "content": phase_content,
+                "is_subplan": False,
+                "sub_plan_id": "",
+                "frontmatter": frontmatter,
+            }
+
+        return None
+
+    def resolve(self, phase_name: str) -> dict | None:
+        """Find phase by name, trying sub-plans first, then inline content.
+
+        Args:
+            phase_name: Phase name to search for
+
+        Returns:
+            Phase info dict if found, None otherwise
+        """
+        try:
+            parsed = self.parser.parse_file(self.plan_file)
+            frontmatter = parsed.frontmatter or {}
+        except Exception as e:
+            print(f"❌ Failed to parse plan file: {e}")
+            return None
+
+        sub_plans = frontmatter.get("sub_plans", [])
+        if sub_plans:
+            result = self._resolve_from_subplans(phase_name, sub_plans)
+            if result:
+                return result
+
+        return self._resolve_from_content(phase_name, parsed.raw_content, frontmatter)
+
+
+class TaskExtractor:
+    """Extracts parallelizable tasks from phase content."""
+
+    def __init__(self, phase_content: str, max_tasks: int = MAX_TASKS_DEFAULT) -> None:
+        """Initialize extractor with phase content.
+
+        Args:
+            phase_content: Markdown content of the phase
+            max_tasks: Maximum number of tasks to return
+        """
+        self.phase_content = phase_content
+        self.max_tasks = max_tasks
+
+    def _extract_checkboxes(self) -> list[dict]:
+        """Extract unchecked checkboxes (Priority 1).
+
+        Returns:
+            List of task dicts with description and type="checkbox"
+        """
+        tasks = []
+        checkbox_pattern = r"- \[ \] (.+)"
+        for match in re.finditer(checkbox_pattern, self.phase_content):
+            tasks.append(
+                {
+                    "description": match.group(1).strip(),
+                    "type": "checkbox",
+                }
+            )
+        return tasks
+
+    def _extract_subsections(self) -> list[dict]:
+        """Extract H3 subsections as tasks (Priority 2).
+
+        Returns:
+            List of task dicts with description and type="subsection"
+        """
+        tasks = []
+        subsection_pattern = r"^### (.+)$"
+        for match in re.finditer(subsection_pattern, self.phase_content, re.MULTILINE):
+            subsection_title = match.group(1).strip()
+            if subsection_title.lower() not in NON_TASK_HEADINGS:
+                tasks.append(
+                    {
+                        "description": subsection_title,
+                        "type": "subsection",
+                    }
+                )
+        return tasks
+
+    def _extract_bullets(self) -> list[dict]:
+        """Extract bullet points under Tasks: heading (Priority 3).
+
+        Returns:
+            List of task dicts with description and type="bullet"
+        """
+        tasks: list[dict] = []
+        tasks_section_pattern = r"^#+\s*Tasks?:?\s*$(.+?)(?=^#+|\Z)"
+        match = re.search(tasks_section_pattern, self.phase_content, re.MULTILINE | re.DOTALL | re.IGNORECASE)
+
+        if not match:
+            return tasks
+
+        tasks_content = match.group(1)
+        bullet_pattern = r"^\s*[-*]\s+(.+)$"
+        for line_match in re.finditer(bullet_pattern, tasks_content, re.MULTILINE):
+            task_desc = line_match.group(1).strip()
+            if not task_desc.startswith("[ ]") and not task_desc.startswith("[x]"):
+                tasks.append(
+                    {
+                        "description": task_desc,
+                        "type": "bullet",
+                    }
+                )
+
+        return tasks
+
+    def _deduplicate(self, tasks: list[dict]) -> list[dict]:
+        """Remove duplicate tasks and limit to max_tasks.
+
+        Args:
+            tasks: List of task dicts
+
+        Returns:
+            Deduplicated list limited to max_tasks
+        """
+        seen: set[str] = set()
+        unique_tasks = []
+        for task in tasks:
+            desc = task["description"].lower()
+            if desc not in seen:
+                seen.add(desc)
+                unique_tasks.append(task)
+                if len(unique_tasks) >= self.max_tasks:
+                    break
+        return unique_tasks
+
+    def extract(self) -> list[dict]:
+        """Extract tasks using priority-based extraction.
+
+        Extraction priority:
+        1. Unchecked checkboxes
+        2. H3 subsections (if not enough checkboxes)
+        3. Bullet points under Tasks: heading (if still not enough)
+
+        Returns:
+            Deduplicated list of task dicts
+        """
+        tasks = self._extract_checkboxes()
+
+        if len(tasks) < MIN_TASKS_FOR_SUBSECTION_EXTRACTION:
+            tasks.extend(self._extract_subsections())
+
+        if len(tasks) < MIN_TASKS_FOR_BULLET_EXTRACTION:
+            tasks.extend(self._extract_bullets())
+
+        return self._deduplicate(tasks)
+
+
+def resolve_phase(phase_name: str, plan_file: Path) -> dict | None:
     """Find phase by name in sub-plans or main plan content.
 
     Args:
@@ -44,85 +303,11 @@ def resolve_phase(
             - sub_plan_id: Sub-plan ID if from sub-plan
         None if not found
     """
-    parser = MarkdownParser()
-    plan_dir = plan_file.parent
-
-    # Parse main plan
-    try:
-        parsed = parser.parse_file(plan_file)
-        frontmatter = parsed.frontmatter or {}
-    except Exception as e:
-        print(f"❌ Failed to parse plan file: {e}")
-        return None
-
-    # Check for sub-plans in frontmatter
-    sub_plans = frontmatter.get("sub_plans", [])
-
-    if sub_plans:
-        # Search in sub-plans
-        for sub_plan in sub_plans:
-            title = sub_plan.get("title", "")
-            path = sub_plan.get("path", "")
-
-            # Match by title (case-insensitive partial match)
-            if phase_name.lower() in title.lower():
-                sub_plan_file = plan_dir / path
-
-                if not sub_plan_file.exists():
-                    print(f"⚠️  Sub-plan file not found: {sub_plan_file}")
-                    continue
-
-                try:
-                    sub_parsed = parser.parse_file(sub_plan_file)
-                    sub_frontmatter = sub_parsed.frontmatter or {}
-
-                    return {
-                        "name": title,
-                        "file": sub_plan_file,
-                        "content": sub_parsed.raw_content,
-                        "is_subplan": True,
-                        "sub_plan_id": sub_frontmatter.get("sub_plan_id", ""),
-                        "frontmatter": sub_frontmatter,
-                    }
-                except Exception as e:
-                    print(f"⚠️  Failed to parse sub-plan {sub_plan_file}: {e}")
-                    continue
-
-    # Fallback: Search in main plan content for "## Phase N:" sections
-    phase_pattern = r"^## (Phase [^#\n]+)$"
-    lines = parsed.raw_content.split("\n")
-
-    for i, line in enumerate(lines):
-        match = re.match(phase_pattern, line)
-        if match:
-            title = match.group(1).strip()
-
-            # Match by name
-            if phase_name.lower() in title.lower():
-                # Extract content until next ## heading or EOF
-                content_start = i + 1
-                content_end = len(lines)
-
-                for j in range(content_start, len(lines)):
-                    if re.match(r"^## ", lines[j]):
-                        content_end = j
-                        break
-
-                phase_content = "\n".join(lines[content_start:content_end]).strip()
-
-                return {
-                    "name": title,
-                    "file": plan_file,
-                    "content": phase_content,
-                    "is_subplan": False,
-                    "sub_plan_id": "",
-                    "frontmatter": frontmatter,
-                }
-
-    return None
+    resolver = PhaseResolver(plan_file, MarkdownParser())
+    return resolver.resolve(phase_name)
 
 
-def extract_tasks(phase_content: str, max_tasks: int = 6) -> list[dict]:
+def extract_tasks(phase_content: str, max_tasks: int = MAX_TASKS_DEFAULT) -> list[dict]:
     """Extract parallelizable tasks from phase content.
 
     Extraction priority:
@@ -140,73 +325,11 @@ def extract_tasks(phase_content: str, max_tasks: int = 6) -> list[dict]:
             - type: "checkbox" | "subsection" | "bullet"
             - line: Line number (if available)
     """
-    tasks = []
-
-    # Priority 1: Extract unchecked checkboxes
-    checkbox_pattern = r"- \[ \] (.+)"
-    for match in re.finditer(checkbox_pattern, phase_content):
-        tasks.append({
-            "description": match.group(1).strip(),
-            "type": "checkbox",
-        })
-
-    # Priority 2: Extract H3 subsections if not enough tasks
-    if len(tasks) < 3:
-        subsection_pattern = r"^### (.+)$"
-        for match in re.finditer(subsection_pattern, phase_content, re.MULTILINE):
-            subsection_title = match.group(1).strip()
-
-            # Skip common non-task headings
-            if subsection_title.lower() not in [
-                "overview", "summary", "description", "background",
-                "context", "notes", "references", "examples"
-            ]:
-                tasks.append({
-                    "description": subsection_title,
-                    "type": "subsection",
-                })
-
-    # Priority 3: Extract bullet points under "Tasks:" heading
-    if len(tasks) < 2:
-        tasks_section_pattern = r"^#+\s*Tasks?:?\s*$(.+?)(?=^#+|\Z)"
-        match = re.search(
-            tasks_section_pattern,
-            phase_content,
-            re.MULTILINE | re.DOTALL | re.IGNORECASE
-        )
-
-        if match:
-            tasks_content = match.group(1)
-            bullet_pattern = r"^\s*[-*]\s+(.+)$"
-            for line_match in re.finditer(bullet_pattern, tasks_content, re.MULTILINE):
-                task_desc = line_match.group(1).strip()
-                # Skip if already a checkbox
-                if not task_desc.startswith("[ ]") and not task_desc.startswith("[x]"):
-                    tasks.append({
-                        "description": task_desc,
-                        "type": "bullet",
-                    })
-
-    # Deduplicate and limit to max_tasks
-    seen = set()
-    unique_tasks = []
-    for task in tasks:
-        desc = task["description"].lower()
-        if desc not in seen:
-            seen.add(desc)
-            unique_tasks.append(task)
-            if len(unique_tasks) >= max_tasks:
-                break
-
-    return unique_tasks
+    extractor = TaskExtractor(phase_content, max_tasks)
+    return extractor.extract()
 
 
-def update_phase_metadata(
-    phase_file: Path,
-    phase_info: dict,
-    tasks: list[dict],
-    status: str = "in_progress"
-) -> dict:
+def update_phase_metadata(phase_file: Path, phase_info: dict, tasks: list[dict], status: str = "in_progress") -> dict:
     """Update plan frontmatter with phase execution metadata.
 
     Args:
@@ -233,7 +356,7 @@ def update_phase_metadata(
             "name": phase_info["name"],
             "sub_plan_id": phase_info.get("sub_plan_id", ""),
             "status": status,
-            "started": datetime.now(timezone.utc).isoformat(),
+            "started": datetime.now(UTC).isoformat(),
             "agent_ids": [],  # Will be populated when agents spawn
             "tasks_total": len(tasks),
             "tasks_completed": 0,
@@ -257,12 +380,7 @@ def update_phase_metadata(
             frontmatter["execution_history"] = []
 
         # Write updated frontmatter
-        frontmatter_yaml = yaml.dump(
-            frontmatter,
-            default_flow_style=False,
-            sort_keys=False,
-            allow_unicode=True
-        )
+        frontmatter_yaml = yaml.dump(frontmatter, default_flow_style=False, sort_keys=False, allow_unicode=True)
 
         new_content = f"---\n{frontmatter_yaml}---\n\n{parsed.raw_content}"
 
@@ -272,15 +390,15 @@ def update_phase_metadata(
             f.write(new_content)
         temp_file.rename(phase_file)
 
-        return {
-            "status": "success",
-            "metadata": current_phase,
-        }
-
     except Exception as e:
         return {
             "status": "error",
             "error": f"Failed to update frontmatter: {e}",
+        }
+    else:
+        return {
+            "status": "success",
+            "metadata": current_phase,
         }
 
 
@@ -303,21 +421,25 @@ def list_available_phases(plan_file: Path) -> list[dict]:
         # Get sub-plans from frontmatter
         sub_plans = frontmatter.get("sub_plans", [])
         for sub_plan in sub_plans:
-            phases.append({
-                "name": sub_plan.get("title", ""),
-                "path": sub_plan.get("path", ""),
-                "type": "sub-plan",
-            })
+            phases.append(
+                {
+                    "name": sub_plan.get("title", ""),
+                    "path": sub_plan.get("path", ""),
+                    "type": "sub-plan",
+                }
+            )
 
         # Also find inline phases in content
         phase_pattern = r"^## (Phase [^#\n]+)$"
         for match in re.finditer(phase_pattern, parsed.raw_content, re.MULTILINE):
             title = match.group(1).strip()
-            phases.append({
-                "name": title,
-                "path": "(inline in main.md)",
-                "type": "inline",
-            })
+            phases.append(
+                {
+                    "name": title,
+                    "path": "(inline in main.md)",
+                    "type": "inline",
+                }
+            )
 
     except Exception as e:
         print(f"⚠️  Failed to list phases: {e}")
@@ -325,12 +447,7 @@ def list_available_phases(plan_file: Path) -> list[dict]:
     return phases
 
 
-def execute_phase(
-    phase_name: str,
-    plan_file: Path,
-    dry_run: bool = False,
-    force: bool = False
-) -> dict:
+def execute_phase(phase_name: str, plan_file: Path, dry_run: bool = False, force: bool = False) -> dict:
     """Execute phase by preparing tasks and updating metadata.
 
     Args:
@@ -394,23 +511,17 @@ def execute_phase(
         # Determine which file to update
         file_to_update = phase_info["file"] if phase_info["is_subplan"] else plan_file
 
-        update_result = update_phase_metadata(
-            file_to_update,
-            phase_info,
-            tasks,
-            status="in_progress"
-        )
+        update_result = update_phase_metadata(file_to_update, phase_info, tasks, status="in_progress")
 
         if update_result["status"] == "error":
             if not force:
                 print(f"❌ {update_result['error']}")
                 print("   Use --force to override")
                 return update_result
-            else:
-                print(f"⚠️  {update_result['error']}")
-                print("   Forcing execution anyway (--force enabled)")
+            print(f"⚠️  {update_result['error']}")
+            print("   Forcing execution anyway (--force enabled)")
         else:
-            print(f"✓ Marked phase as 'in_progress'")
+            print("✓ Marked phase as 'in_progress'")
             print(f"  File: {file_to_update.relative_to(plan_file.parent)}")
     else:
         print("\n[DRY RUN] Skipping metadata update")
@@ -429,7 +540,7 @@ def execute_phase(
                 "run_in_background": True,
             }
             for task in tasks
-        ]
+        ],
     }
 
     return {
@@ -441,10 +552,7 @@ def execute_phase(
     }
 
 
-def update_agent_ids(
-    plan_file: Path,
-    agent_ids: list[str]
-) -> dict:
+def update_agent_ids(plan_file: Path, agent_ids: list[str]) -> dict:
     """Update frontmatter with spawned agent IDs.
 
     Args:
@@ -462,22 +570,14 @@ def update_agent_ids(
 
         current_phase = frontmatter.get("current_phase", {})
         if not current_phase:
-            return {
-                "status": "error",
-                "error": "No current_phase in frontmatter"
-            }
+            return {"status": "error", "error": "No current_phase in frontmatter"}
 
         current_phase["agent_ids"] = agent_ids
 
         frontmatter["current_phase"] = current_phase
 
         # Write updated frontmatter
-        frontmatter_yaml = yaml.dump(
-            frontmatter,
-            default_flow_style=False,
-            sort_keys=False,
-            allow_unicode=True
-        )
+        frontmatter_yaml = yaml.dump(frontmatter, default_flow_style=False, sort_keys=False, allow_unicode=True)
 
         new_content = f"---\n{frontmatter_yaml}---\n\n{parsed.raw_content}"
 
@@ -486,17 +586,13 @@ def update_agent_ids(
             f.write(new_content)
         temp_file.rename(plan_file)
 
-        return {"status": "success"}
-
     except Exception as e:
         return {"status": "error", "error": str(e)}
+    else:
+        return {"status": "success"}
 
 
-def complete_phase(
-    plan_file: Path,
-    status: str = "completed",
-    test_results: dict | None = None
-) -> dict:
+def complete_phase(plan_file: Path, status: str = "completed", test_results: dict | None = None) -> dict:
     """Mark phase as complete and update execution history.
 
     Args:
@@ -515,14 +611,11 @@ def complete_phase(
 
         current_phase = frontmatter.get("current_phase", {})
         if not current_phase:
-            return {
-                "status": "error",
-                "error": "No current_phase to complete"
-            }
+            return {"status": "error", "error": "No current_phase to complete"}
 
         # Update status and completion time
         current_phase["status"] = status
-        current_phase["completed"] = datetime.now(timezone.utc).isoformat()
+        current_phase["completed"] = datetime.now(UTC).isoformat()
 
         if test_results:
             current_phase["test_results"] = test_results
@@ -536,12 +629,7 @@ def complete_phase(
         frontmatter["current_phase"] = {}
 
         # Write updated frontmatter
-        frontmatter_yaml = yaml.dump(
-            frontmatter,
-            default_flow_style=False,
-            sort_keys=False,
-            allow_unicode=True
-        )
+        frontmatter_yaml = yaml.dump(frontmatter, default_flow_style=False, sort_keys=False, allow_unicode=True)
 
         new_content = f"---\n{frontmatter_yaml}---\n\n{parsed.raw_content}"
 
@@ -550,147 +638,125 @@ def complete_phase(
             f.write(new_content)
         temp_file.rename(plan_file)
 
-        return {
-            "status": "success",
-            "phase": current_phase
-        }
-
     except Exception as e:
         return {"status": "error", "error": str(e)}
+    else:
+        return {"status": "success", "phase": current_phase}
 
 
-def main():
-    parser = argparse.ArgumentParser(
-        description="Execute plan phase with agent spawning"
-    )
-    parser.add_argument(
-        "plan_file",
-        help="Path to main plan file"
-    )
-    parser.add_argument(
-        "phase_name",
-        nargs="?",
-        default="",
-        help="Phase name to execute (auto-detects first pending if not specified)"
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Preview execution without updating files"
-    )
-    parser.add_argument(
-        "--force",
-        action="store_true",
-        help="Override existing in-progress phase"
-    )
-    parser.add_argument(
-        "--list",
-        action="store_true",
-        help="List available phases and exit"
-    )
-    parser.add_argument(
-        "--update-agents",
-        help="Update current_phase with agent IDs (comma-separated)"
-    )
-    parser.add_argument(
-        "--complete",
-        choices=["completed", "blocked", "failed"],
-        help="Mark current phase as complete with given status"
-    )
+def _handle_list(plan_file: Path) -> int:
+    """Handle --list flag: list available phases.
 
-    args = parser.parse_args()
+    Args:
+        plan_file: Path to main plan file
 
-    # Expand path
-    plan_file = Path(args.plan_file).expanduser().resolve()
-
-    if not plan_file.exists():
-        print(f"❌ Plan file not found: {plan_file}")
-        sys.exit(1)
-
-    # Validate plan against fresh-context execution standard
-    validator = PlanValidator(str(plan_file), verbose=False)
-    validation_results = validator.validate()
-
-    if validation_results['score'] < 70:
+    Returns:
+        Exit code (always 0)
+    """
+    print(f"\nAvailable phases in {plan_file.name}:\n")
+    phases = list_available_phases(plan_file)
+    for phase in phases:
+        print(f"  - {phase['name']}")
+        print(f"    Path: {phase['path']}")
+        print(f"    Type: {phase['type']}")
         print()
-        print("⚠️  Plan validation warning:")
-        print(f"   Score: {validation_results['score']}/100 ({validation_results['rating']})")
-        print("   This plan may not be executable in a fresh context.")
-        if validation_results['errors']:
-            print(f"   Errors: {len(validation_results['errors'])}")
-            for error in validation_results['errors'][:2]:
-                print(f"     - {error}")
-        print()
-        print("   Run: python3 ~/.claude/scripts/validate_plan_standard.py \\")
-        print(f"        {plan_file}")
-        print("   to see full validation report.")
-        print()
+    return 0
 
-    # Handle helper commands
-    if args.update_agents:
-        print("Updating agent IDs in frontmatter...")
-        agent_ids = [aid.strip() for aid in args.update_agents.split(",")]
-        result = update_agent_ids(plan_file, agent_ids)
-        if result["status"] == "error":
-            print(f"❌ Failed to update agent IDs: {result['error']}")
-            sys.exit(1)
-        print(f"✓ Updated current_phase with {len(agent_ids)} agent IDs")
-        sys.exit(0)
 
-    if args.complete:
-        print(f"Marking phase as {args.complete}...")
-        result = complete_phase(plan_file, status=args.complete)
-        if result["status"] == "error":
-            print(f"❌ Failed to complete phase: {result['error']}")
-            sys.exit(1)
-        print(f"✓ Phase marked as {args.complete}")
-        print(f"  Added to execution_history")
-        sys.exit(0)
+def _handle_update_agents(plan_file: Path, agent_ids_str: str) -> int:
+    """Handle --update-agents flag: update frontmatter with agent IDs.
 
-    # List phases if requested
-    if args.list:
-        print(f"\nAvailable phases in {plan_file.name}:\n")
-        phases = list_available_phases(plan_file)
-        for phase in phases:
-            print(f"  - {phase['name']}")
-            print(f"    Path: {phase['path']}")
-            print(f"    Type: {phase['type']}")
-            print()
-        sys.exit(0)
+    Args:
+        plan_file: Path to main plan file
+        agent_ids_str: Comma-separated agent IDs
 
-    # Auto-detect first pending phase if not specified
-    phase_name = args.phase_name
-    if not phase_name:
-        print("Auto-detecting first pending phase...")
-        phases = list_available_phases(plan_file)
-        if phases:
-            phase_name = phases[0]["name"]
-            print(f"✓ Selected: {phase_name}")
-        else:
-            print("❌ No phases found in plan")
-            sys.exit(1)
+    Returns:
+        Exit code (0 on success, 1 on error)
+    """
+    print("Updating agent IDs in frontmatter...")
+    agent_ids = [aid.strip() for aid in agent_ids_str.split(",")]
+    result = update_agent_ids(plan_file, agent_ids)
+    if result["status"] == "error":
+        print(f"❌ Failed to update agent IDs: {result['error']}")
+        return 1
+    print(f"✓ Updated current_phase with {len(agent_ids)} agent IDs")
+    return 0
 
-    # Execute phase
+
+def _handle_complete(plan_file: Path, status: str) -> int:
+    """Handle --complete flag: mark phase as complete.
+
+    Args:
+        plan_file: Path to main plan file
+        status: Final status (completed, blocked, failed)
+
+    Returns:
+        Exit code (0 on success, 1 on error)
+    """
+    print(f"Marking phase as {status}...")
+    result = complete_phase(plan_file, status=status)
+    if result["status"] == "error":
+        print(f"❌ Failed to complete phase: {result['error']}")
+        return 1
+    print(f"✓ Phase marked as {status}")
+    print("  Added to execution_history")
+    return 0
+
+
+def _resolve_phase_name(plan_file: Path, phase_name: str) -> str | None:
+    """Resolve phase name, auto-detecting if not specified.
+
+    Args:
+        plan_file: Path to main plan file
+        phase_name: Phase name (empty string for auto-detect)
+
+    Returns:
+        Resolved phase name or None if no phases found
+    """
+    if phase_name:
+        return phase_name
+
+    print("Auto-detecting first pending phase...")
+    phases = list_available_phases(plan_file)
+    if phases:
+        resolved = phases[0]["name"]
+        print(f"✓ Selected: {resolved}")
+        return resolved
+
+    print("❌ No phases found in plan")
+    return None
+
+
+def _handle_execute(plan_file: Path, phase_name: str, dry_run: bool, force: bool) -> int:
+    """Handle main phase execution.
+
+    Args:
+        plan_file: Path to main plan file
+        phase_name: Phase name to execute (empty for auto-detect)
+        dry_run: If True, preview without updating files
+        force: If True, override existing in-progress phase
+
+    Returns:
+        Exit code (0 on success, 1 on error)
+    """
+    resolved_phase = _resolve_phase_name(plan_file, phase_name)
+    if not resolved_phase:
+        return 1
+
     print("=" * 60)
-    print(f"Phase Execution: {phase_name}")
+    print(f"Phase Execution: {resolved_phase}")
     print("=" * 60)
     print()
 
-    result = execute_phase(
-        phase_name,
-        plan_file,
-        dry_run=args.dry_run,
-        force=args.force
-    )
+    result = execute_phase(resolved_phase, plan_file, dry_run=dry_run, force=force)
 
     if result["status"] == "error":
         print()
         print("=" * 60)
         print("❌ Execution failed")
         print("=" * 60)
-        sys.exit(1)
+        return 1
 
-    # Output execution plan as JSON for Claude to process
     print()
     print("=" * 60)
     print("✅ Phase prepared for execution")
@@ -698,8 +764,84 @@ def main():
     print()
     print("Execution plan:")
     print(json.dumps(result["execution_plan"], indent=2))
+    return 0
 
-    sys.exit(0)
+
+def _print_validation_warning(validation_results: dict, plan_file: Path) -> None:
+    """Print validation warning if score is below threshold.
+
+    Args:
+        validation_results: Results from PlanValidator.validate()
+        plan_file: Path to plan file (for display)
+    """
+    if validation_results["score"] >= VALIDATION_SCORE_THRESHOLD:
+        return
+
+    print()
+    print("⚠️  Plan validation warning:")
+    print(f"   Score: {validation_results['score']}/100 ({validation_results['rating']})")
+    print("   This plan may not be executable in a fresh context.")
+    if validation_results["errors"]:
+        print(f"   Errors: {len(validation_results['errors'])}")
+        for error in validation_results["errors"][:2]:
+            print(f"     - {error}")
+    print()
+    print("   Run: python3 ~/.claude/scripts/validate_plan_standard.py \\")
+    print(f"        {plan_file}")
+    print("   to see full validation report.")
+    print()
+
+
+def _parse_args() -> argparse.Namespace:
+    """Parse command line arguments.
+
+    Returns:
+        Parsed arguments namespace
+    """
+    parser = argparse.ArgumentParser(description="Execute plan phase with agent spawning")
+    parser.add_argument("plan_file", help="Path to main plan file")
+    parser.add_argument(
+        "phase_name", nargs="?", default="", help="Phase name to execute (auto-detects first pending if not specified)"
+    )
+    parser.add_argument("--dry-run", action="store_true", help="Preview execution without updating files")
+    parser.add_argument("--force", action="store_true", help="Override existing in-progress phase")
+    parser.add_argument("--list", action="store_true", help="List available phases and exit")
+    parser.add_argument("--update-agents", help="Update current_phase with agent IDs (comma-separated)")
+    parser.add_argument(
+        "--complete",
+        choices=["completed", "blocked", "failed"],
+        help="Mark current phase as complete with given status",
+    )
+    return parser.parse_args()
+
+
+def main() -> None:
+    """Main entry point for plan execution."""
+    args = _parse_args()
+
+    # Expand and validate path
+    plan_file = Path(args.plan_file).expanduser().resolve()
+    if not plan_file.exists():
+        print(f"❌ Plan file not found: {plan_file}")
+        sys.exit(1)
+
+    # Validate plan against fresh-context execution standard
+    validator = PlanValidator(str(plan_file), verbose=False)
+    validation_results = validator.validate()
+    _print_validation_warning(validation_results, plan_file)
+
+    # Dispatch to appropriate handler
+    if args.update_agents:
+        sys.exit(_handle_update_agents(plan_file, args.update_agents))
+
+    if args.complete:
+        sys.exit(_handle_complete(plan_file, args.complete))
+
+    if args.list:
+        sys.exit(_handle_list(plan_file))
+
+    # Default: execute phase
+    sys.exit(_handle_execute(plan_file, args.phase_name, args.dry_run, args.force))
 
 
 if __name__ == "__main__":

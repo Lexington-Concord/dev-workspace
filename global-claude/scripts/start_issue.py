@@ -7,6 +7,7 @@ for Claude to set up the work session.
 """
 
 import argparse
+import contextlib
 import json
 import logging
 import re
@@ -18,6 +19,11 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(levelname)s: %(message)s",
 )
+
+# Constants
+SUCCESS_EXIT_CODE = 0
+ERROR_EXIT_CODE = 1
+PHASE_LABEL_PREFIX = "phase:"
 
 
 @dataclass
@@ -44,45 +50,44 @@ class IssueContext:
     url: str
 
 
-def run_gh_command(
-    args: list[str], capture_output: bool = True
-) -> subprocess.CompletedProcess:
+def run_gh_command(args: list[str], capture_output: bool = True) -> subprocess.CompletedProcess:
     """Run a gh CLI command."""
-    cmd = ["gh"] + args
+    cmd = ["gh", *args]
     logging.debug(f"Running: {' '.join(cmd)}")
-    return subprocess.run(cmd, capture_output=capture_output, text=True)
+    return subprocess.run(cmd, capture_output=capture_output, text=True, check=False)  # noqa: S603 - gh CLI is a trusted tool
 
 
 def get_repo_from_remote() -> str | None:
     """Extract owner/repo from git remote."""
     result = subprocess.run(
-        ["git", "remote", "get-url", "origin"],
+        ["git", "remote", "get-url", "origin"],  # noqa: S607 - git is a trusted CLI tool
         capture_output=True,
         text=True,
+        check=False,
     )
-    if result.returncode != 0:
+    if result.returncode != SUCCESS_EXIT_CODE:
         return None
 
     url = result.stdout.strip()
     match = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", url)
-    if match:
-        return match.group(1)
-    return None
+    return match.group(1) if match else None
 
 
 def fetch_issue(repo: str, issue_number: int) -> IssueContext | None:
     """Fetch and parse a GitHub Issue."""
-    result = run_gh_command([
-        "issue",
-        "view",
-        str(issue_number),
-        "--repo",
-        repo,
-        "--json",
-        "number,title,body,state,labels,url",
-    ])
+    result = run_gh_command(
+        [
+            "issue",
+            "view",
+            str(issue_number),
+            "--repo",
+            repo,
+            "--json",
+            "number,title,body,state,labels,url",
+        ]
+    )
 
-    if result.returncode != 0:
+    if result.returncode != SUCCESS_EXIT_CODE:
         logging.error(f"Failed to fetch issue #{issue_number}: {result.stderr}")
         return None
 
@@ -101,11 +106,9 @@ def fetch_issue(repo: str, issue_number: int) -> IssueContext | None:
     # Extract phase number
     phase_number = None
     for label in labels:
-        if label.startswith("phase:"):
-            try:
+        if label.startswith(PHASE_LABEL_PREFIX):
+            with contextlib.suppress(ValueError):
                 phase_number = int(label.split(":")[1])
-            except ValueError:
-                pass
             break
 
     # Parse tasks from body
@@ -146,34 +149,34 @@ def parse_tasks_from_body(body: str) -> list[Task]:
 
 def fetch_parent_issue(repo: str, parent_number: int) -> dict | None:
     """Fetch parent issue for context."""
-    result = run_gh_command([
-        "issue",
-        "view",
-        str(parent_number),
-        "--repo",
-        repo,
-        "--json",
-        "number,title",
-    ])
+    result = run_gh_command(
+        [
+            "issue",
+            "view",
+            str(parent_number),
+            "--repo",
+            repo,
+            "--json",
+            "number,title",
+        ]
+    )
 
-    if result.returncode != 0:
+    if result.returncode != SUCCESS_EXIT_CODE:
         return None
 
     return json.loads(result.stdout)
 
 
-def output_session_context(
-    issue: IssueContext,
-    repo: str,
-    parallel: bool = False,
-) -> None:
-    """Output the session context for Claude."""
+def _print_header(issue: IssueContext) -> None:
+    """Print session header."""
     print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
     print(f"Starting work on #{issue.number}")
     print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
     print()
 
-    # Title and metadata
+
+def _print_metadata(issue: IssueContext, repo: str) -> None:
+    """Print issue metadata section."""
     print(f"## {issue.title}")
     print()
 
@@ -191,32 +194,37 @@ def output_session_context(
     print(f"**URL:** {issue.url}")
     print()
 
-    # Task summary
-    total_tasks = len(issue.tasks)
-    completed_tasks = sum(1 for t in issue.tasks if t.completed)
-    remaining_tasks = total_tasks - completed_tasks
 
-    print(f"**Tasks:** {remaining_tasks} remaining ({completed_tasks}/{total_tasks} complete)")
+def _print_tasks(issue: IssueContext) -> None:
+    """Print task summary and lists."""
+    total_tasks = len(issue.tasks)
+    completed_count = sum(1 for t in issue.tasks if t.completed)
+    remaining_count = total_tasks - completed_count
+
+    print(f"**Tasks:** {remaining_count} remaining ({completed_count}/{total_tasks} complete)")
     print()
 
-    # List active tasks
-    if issue.tasks:
-        print("### Active Tasks")
+    if not issue.tasks:
+        return
+
+    print("### Active Tasks")
+    print()
+    for task in issue.tasks:
+        if not task.completed:
+            print(f"- [ ] {task.description}")
+    print()
+
+    if completed_count > 0:
+        print(f"### Completed Tasks ({completed_count})")
         print()
         for task in issue.tasks:
-            if not task.completed:
-                print(f"- [ ] {task.description}")
+            if task.completed:
+                print(f"- [x] {task.description}")
         print()
 
-        if completed_tasks > 0:
-            print(f"### Completed Tasks ({completed_tasks})")
-            print()
-            for task in issue.tasks:
-                if task.completed:
-                    print(f"- [x] {task.description}")
-            print()
 
-    # Output JSON context for Claude to consume
+def _print_json_context(issue: IssueContext, parallel: bool) -> None:
+    """Print JSON context block for Claude."""
     context = {
         "issue_number": issue.number,
         "title": issue.title,
@@ -224,10 +232,7 @@ def output_session_context(
         "plan_label": issue.plan_label,
         "phase_number": issue.phase_number,
         "parent_issue": issue.parent_issue,
-        "tasks": [
-            {"description": t.description, "completed": t.completed}
-            for t in issue.tasks
-        ],
+        "tasks": [{"description": t.description, "completed": t.completed} for t in issue.tasks],
         "parallel_mode": parallel,
     }
 
@@ -238,7 +243,9 @@ def output_session_context(
     print("```")
     print()
 
-    # Instructions for Claude
+
+def _print_instructions(parallel: bool) -> None:
+    """Print instructions for Claude."""
     print("### Instructions")
     print()
     if parallel:
@@ -257,11 +264,22 @@ def output_session_context(
     print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
 
 
+def output_session_context(
+    issue: IssueContext,
+    repo: str,
+    parallel: bool = False,
+) -> None:
+    """Output the session context for Claude."""
+    _print_header(issue)
+    _print_metadata(issue, repo)
+    _print_tasks(issue)
+    _print_json_context(issue, parallel)
+    _print_instructions(parallel)
+
+
 def main() -> int:
     """Main entry point."""
-    parser = argparse.ArgumentParser(
-        description="Start work on a GitHub Issue"
-    )
+    parser = argparse.ArgumentParser(description="Start work on a GitHub Issue")
     parser.add_argument(
         "issue_number",
         type=int,
@@ -293,12 +311,12 @@ def main() -> int:
         repo = get_repo_from_remote()
         if not repo:
             logging.error("Could not determine repo. Specify with --repo.")
-            return 1
+            return ERROR_EXIT_CODE
 
     # Fetch issue
     issue = fetch_issue(repo, args.issue_number)
     if not issue:
-        return 1
+        return ERROR_EXIT_CODE
 
     if issue.state == "CLOSED":
         logging.warning(f"Issue #{issue.number} is closed. Reopening may be needed.")
@@ -306,7 +324,7 @@ def main() -> int:
     # Output context
     output_session_context(issue, repo, args.parallel)
 
-    return 0
+    return SUCCESS_EXIT_CODE
 
 
 if __name__ == "__main__":

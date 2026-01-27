@@ -6,10 +6,19 @@ Parses markdown with YAML frontmatter into an AST suitable for Notion conversion
 """
 
 import re
-import yaml
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+import yaml
+
+# Constants
+MIN_LINES_FOR_FRONTMATTER = 2
+MAX_FRONTMATTER_LINES = 200
+MAX_PLAN_NAME_LENGTH = 50
+MIN_ARGS_REQUIRED = 2
+FRONTMATTER_PARTS_EXPECTED = 3
 
 
 @dataclass
@@ -58,13 +67,13 @@ class MarkdownParser:
         if content.startswith("---\n"):
             # Find the closing --- on its own line
             lines = content.split("\n")
-            if len(lines) > 2:
+            if len(lines) > MIN_LINES_FOR_FRONTMATTER:
                 # Look for closing --- in first 200 lines (frontmatter can include execution_history)
-                for i in range(1, min(len(lines), 200)):
+                for i in range(1, min(len(lines), MAX_FRONTMATTER_LINES)):
                     if lines[i] == "---":
                         # Found closing delimiter
                         frontmatter_raw = "\n".join(lines[1:i])
-                        markdown_content = "\n".join(lines[i + 1:])
+                        markdown_content = "\n".join(lines[i + 1 :])
                         try:
                             frontmatter = yaml.safe_load(frontmatter_raw) or {}
                         except yaml.YAMLError:
@@ -77,9 +86,7 @@ class MarkdownParser:
         # Extract title from headers or frontmatter
         title = self._extract_title(ast, frontmatter)
 
-        return ParsedPlan(
-            frontmatter=frontmatter, title=title, ast=ast, raw_content=markdown_content
-        )
+        return ParsedPlan(frontmatter=frontmatter, title=title, ast=ast, raw_content=markdown_content)
 
     def _parse_markdown(self, content: str) -> list[MarkdownNode]:
         """Parse markdown content into AST."""
@@ -109,9 +116,7 @@ class MarkdownParser:
             if heading_match:
                 level = len(heading_match.group(1))
                 text = heading_match.group(2)
-                nodes.append(
-                    MarkdownNode(type="heading", content=text, level=level)
-                )
+                nodes.append(MarkdownNode(type="heading", content=text, level=level))
                 i += 1
                 continue
 
@@ -138,9 +143,7 @@ class MarkdownParser:
 
         return nodes
 
-    def _parse_code_block(
-        self, lines: list[str], start: int
-    ) -> tuple[MarkdownNode | None, int]:
+    def _parse_code_block(self, lines: list[str], start: int) -> tuple[MarkdownNode | None, int]:
         """Parse a code block."""
         fence_match = self.code_fence_pattern.match(lines[start])
         if not fence_match:
@@ -155,9 +158,7 @@ class MarkdownParser:
                 # Found closing fence
                 code_content = "\n".join(code_lines)
                 return (
-                    MarkdownNode(
-                        type="code", content=code_content, metadata={"language": language}
-                    ),
+                    MarkdownNode(type="code", content=code_content, metadata={"language": language}),
                     i + 1 - start,
                 )
             code_lines.append(lines[i])
@@ -166,9 +167,7 @@ class MarkdownParser:
         # No closing fence found - consume all remaining lines as unclosed code block
         code_content = "\n".join(code_lines)
         return (
-            MarkdownNode(
-                type="code", content=code_content, metadata={"language": language}
-            ),
+            MarkdownNode(type="code", content=code_content, metadata={"language": language}),
             i - start,
         )
 
@@ -210,11 +209,7 @@ class MarkdownParser:
             list_match = self.list_item_pattern.match(line)
             if list_match:
                 text = list_match.group(3)
-                items.append(
-                    MarkdownNode(
-                        type="list_item", content=text, metadata={"indent": indent}
-                    )
-                )
+                items.append(MarkdownNode(type="list_item", content=text, metadata={"indent": indent}))
                 i += 1
                 continue
 
@@ -317,7 +312,7 @@ class MarkdownParser:
         name = name.strip("-")
 
         # Simplify if too long
-        if len(name) > 50:
+        if len(name) > MAX_PLAN_NAME_LENGTH:
             # Take first 3-4 meaningful words
             words = name.split("-")
             name = "-".join(words[:4])
@@ -327,9 +322,7 @@ class MarkdownParser:
 
 def main():
     """CLI for testing parser."""
-    import sys
-
-    if len(sys.argv) < 2:
+    if len(sys.argv) < MIN_ARGS_REQUIRED:
         print("Usage: markdown_parser.py <plan-file.md>")
         sys.exit(1)
 
@@ -342,7 +335,7 @@ def main():
     print(f"\nAST ({len(plan.ast)} top-level nodes):")
 
     for i, node in enumerate(plan.ast):
-        print(f"  {i+1}. {node.type} - {node.content[:60]}...")
+        print(f"  {i + 1}. {node.type} - {node.content[:60]}...")
         if node.children:
             print(f"     ({len(node.children)} children)")
 

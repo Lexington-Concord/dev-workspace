@@ -48,9 +48,9 @@ class SyncResult:
 
 def run_gh_command(args: list[str], capture_output: bool = True) -> subprocess.CompletedProcess:
     """Run a gh CLI command."""
-    cmd = ["gh"] + args
+    cmd = ["gh", *args]
     logging.debug(f"Running: {' '.join(cmd)}")
-    return subprocess.run(cmd, capture_output=capture_output, text=True)
+    return subprocess.run(cmd, capture_output=capture_output, text=True, check=False)  # noqa: S603 - gh is trusted CLI, arguments are programmatic
 
 
 def check_gh_auth() -> bool:
@@ -62,9 +62,10 @@ def check_gh_auth() -> bool:
 def get_repo_from_remote() -> str | None:
     """Extract owner/repo from git remote."""
     result = subprocess.run(
-        ["git", "remote", "get-url", "origin"],
+        ["git", "remote", "get-url", "origin"],  # noqa: S607 - git is trusted CLI, arguments are programmatic
         capture_output=True,
         text=True,
+        check=False,
     )
     if result.returncode != 0:
         return None
@@ -160,7 +161,7 @@ def ensure_label_exists(repo: str, label: str, dry_run: bool = False) -> bool:
         return False
 
     labels = json.loads(result.stdout)
-    label_names = [l["name"] for l in labels]
+    label_names = [label_item["name"] for label_item in labels]
 
     if label not in label_names:
         if dry_run:
@@ -168,17 +169,19 @@ def ensure_label_exists(repo: str, label: str, dry_run: bool = False) -> bool:
             return True
 
         # Create label
-        result = run_gh_command([
-            "label",
-            "create",
-            label,
-            "--repo",
-            repo,
-            "--description",
-            "Auto-created by plan-sync",
-            "--color",
-            "0366d6",
-        ])
+        result = run_gh_command(
+            [
+                "label",
+                "create",
+                label,
+                "--repo",
+                repo,
+                "--description",
+                "Auto-created by plan-sync",
+                "--color",
+                "0366d6",
+            ]
+        )
         if result.returncode != 0:
             logging.warning(f"Failed to create label {label}: {result.stderr}")
             return False
@@ -189,20 +192,22 @@ def ensure_label_exists(repo: str, label: str, dry_run: bool = False) -> bool:
 
 def get_existing_issues(repo: str, label: str) -> dict[str, dict]:
     """Get existing issues with the sync label."""
-    result = run_gh_command([
-        "issue",
-        "list",
-        "--repo",
-        repo,
-        "--label",
-        label,
-        "--state",
-        "all",
-        "--json",
-        "number,title,state",
-        "--limit",
-        "500",
-    ])
+    result = run_gh_command(
+        [
+            "issue",
+            "list",
+            "--repo",
+            repo,
+            "--label",
+            label,
+            "--state",
+            "all",
+            "--json",
+            "number,title,state",
+            "--limit",
+            "500",
+        ]
+    )
     if result.returncode != 0:
         logging.warning(f"Failed to list issues: {result.stderr}")
         return {}
@@ -236,18 +241,20 @@ def create_issue(
         logging.info(f"Would create issue: {title}")
         return None
 
-    result = run_gh_command([
-        "issue",
-        "create",
-        "--repo",
-        repo,
-        "--title",
-        title,
-        "--body",
-        body,
-        "--label",
-        label,
-    ])
+    result = run_gh_command(
+        [
+            "issue",
+            "create",
+            "--repo",
+            repo,
+            "--title",
+            title,
+            "--body",
+            body,
+            "--label",
+            label,
+        ]
+    )
     if result.returncode != 0:
         logging.error(f"Failed to create issue: {result.stderr}")
         return None
@@ -266,13 +273,15 @@ def close_issue(repo: str, issue_number: int, dry_run: bool = False) -> bool:
         logging.info(f"Would close issue #{issue_number}")
         return True
 
-    result = run_gh_command([
-        "issue",
-        "close",
-        str(issue_number),
-        "--repo",
-        repo,
-    ])
+    result = run_gh_command(
+        [
+            "issue",
+            "close",
+            str(issue_number),
+            "--repo",
+            repo,
+        ]
+    )
     return result.returncode == 0
 
 
@@ -282,14 +291,41 @@ def reopen_issue(repo: str, issue_number: int, dry_run: bool = False) -> bool:
         logging.info(f"Would reopen issue #{issue_number}")
         return True
 
-    result = run_gh_command([
-        "issue",
-        "reopen",
-        str(issue_number),
-        "--repo",
-        repo,
-    ])
+    result = run_gh_command(
+        [
+            "issue",
+            "reopen",
+            str(issue_number),
+            "--repo",
+            repo,
+        ]
+    )
     return result.returncode == 0
+
+
+def _sync_existing_task(task: Task, issue: dict, repo: str, dry_run: bool) -> SyncResult:
+    """Sync a task that has an existing GitHub issue."""
+    issue_number = issue["number"]
+    issue_state = issue["state"]
+
+    if task.completed and issue_state == "OPEN":
+        success = close_issue(repo, issue_number, dry_run)
+        return SyncResult(task, "closed" if success else "error", issue_number)
+
+    if not task.completed and issue_state == "CLOSED":
+        success = reopen_issue(repo, issue_number, dry_run)
+        return SyncResult(task, "reopened" if success else "error", issue_number)
+
+    return SyncResult(task, "unchanged", issue_number)
+
+
+def _sync_new_task(task: Task, repo: str, label: str, plan_path: Path, dry_run: bool) -> SyncResult:
+    """Sync a task that doesn't have a GitHub issue yet."""
+    if task.completed:
+        return SyncResult(task, "skipped")
+
+    issue_number = create_issue(repo, task, label, plan_path, dry_run)
+    return SyncResult(task, "created", issue_number)
 
 
 def sync_plan_to_issues(
@@ -298,63 +334,60 @@ def sync_plan_to_issues(
     dry_run: bool = False,
 ) -> list[SyncResult]:
     """Sync a plan file to GitHub issues."""
-    results = []
-
-    # Parse plan
     frontmatter, tasks = parse_plan_file(plan_path)
     if not tasks:
         logging.info("No tasks found in plan file")
-        return results
+        return []
 
     logging.info(f"Found {len(tasks)} tasks in plan")
 
-    # Get sync label
     label = get_sync_label(plan_path, frontmatter)
     logging.info(f"Using label: {label}")
 
-    # Ensure label exists
     if not ensure_label_exists(repo, label, dry_run):
         logging.error("Failed to ensure label exists")
-        return results
+        return []
 
-    # Get existing issues
     existing = get_existing_issues(repo, label)
     logging.info(f"Found {len(existing)} existing issues with label")
 
-    # Sync each task
+    results = []
     for task in tasks:
         title = task.description[:100]
-
         if title in existing:
-            issue = existing[title]
-            issue_number = issue["number"]
-            issue_state = issue["state"]
-
-            if task.completed and issue_state == "OPEN":
-                # Task complete, issue open -> close
-                if close_issue(repo, issue_number, dry_run):
-                    results.append(SyncResult(task, "closed", issue_number))
-                else:
-                    results.append(SyncResult(task, "error", issue_number))
-            elif not task.completed and issue_state == "CLOSED":
-                # Task incomplete, issue closed -> reopen
-                if reopen_issue(repo, issue_number, dry_run):
-                    results.append(SyncResult(task, "reopened", issue_number))
-                else:
-                    results.append(SyncResult(task, "error", issue_number))
-            else:
-                # State matches
-                results.append(SyncResult(task, "unchanged", issue_number))
+            result = _sync_existing_task(task, existing[title], repo, dry_run)
         else:
-            # Create new issue (only for incomplete tasks)
-            if not task.completed:
-                issue_number = create_issue(repo, task, label, plan_path, dry_run)
-                results.append(SyncResult(task, "created", issue_number))
-            else:
-                # Task already complete, no issue needed
-                results.append(SyncResult(task, "skipped"))
+            result = _sync_new_task(task, repo, label, plan_path, dry_run)
+        results.append(result)
 
     return results
+
+
+def _group_results_by_action(results: list[SyncResult]) -> dict[str, list[SyncResult]]:
+    """Group sync results by action type."""
+    groups: dict[str, list[SyncResult]] = {
+        "created": [],
+        "closed": [],
+        "reopened": [],
+        "unchanged": [],
+        "skipped": [],
+        "error": [],
+    }
+    for r in results:
+        if r.action in groups:
+            groups[r.action].append(r)
+    return groups
+
+
+def _print_result_section(title: str, results: list[SyncResult], with_issue: bool = True) -> None:
+    """Print a section of sync results."""
+    if not results:
+        return
+    print(f"\n## {title} ({len(results)})")
+    if with_issue:
+        for r in results:
+            issue_ref = f"#{r.issue_number}: " if r.issue_number else ""
+            print(f"- {issue_ref}{r.task.description[:60]}...")
 
 
 def print_sync_report(
@@ -370,49 +403,20 @@ def print_sync_report(
     print(f"**Plan:** {plan_path}")
     print(f"**Label:** {label}")
 
-    # Group by action
-    created = [r for r in results if r.action == "created"]
-    closed = [r for r in results if r.action == "closed"]
-    reopened = [r for r in results if r.action == "reopened"]
-    unchanged = [r for r in results if r.action == "unchanged"]
-    skipped = [r for r in results if r.action == "skipped"]
-    errors = [r for r in results if r.action == "error"]
+    groups = _group_results_by_action(results)
 
-    if created:
-        print(f"\n## Created ({len(created)})")
-        for r in created:
-            issue_ref = f" → #{r.issue_number}" if r.issue_number else ""
-            print(f"- {r.task.description[:60]}...{issue_ref}")
-
-    if closed:
-        print(f"\n## Closed ({len(closed)})")
-        for r in closed:
-            print(f"- #{r.issue_number}: {r.task.description[:60]}...")
-
-    if reopened:
-        print(f"\n## Reopened ({len(reopened)})")
-        for r in reopened:
-            print(f"- #{r.issue_number}: {r.task.description[:60]}...")
-
-    if unchanged:
-        print(f"\n## Unchanged ({len(unchanged)})")
-
-    if skipped:
-        print(f"\n## Skipped - Already Complete ({len(skipped)})")
-
-    if errors:
-        print(f"\n## Errors ({len(errors)})")
-        for r in errors:
-            print(f"- #{r.issue_number}: {r.task.description[:60]}...")
+    _print_result_section("Created", groups["created"])
+    _print_result_section("Closed", groups["closed"])
+    _print_result_section("Reopened", groups["reopened"])
+    _print_result_section("Unchanged", groups["unchanged"], with_issue=False)
+    _print_result_section("Skipped - Already Complete", groups["skipped"], with_issue=False)
+    _print_result_section("Errors", groups["error"])
 
     print("\n## Summary")
-    print(f"- Created: {len(created)}")
-    print(f"- Closed: {len(closed)}")
-    print(f"- Reopened: {len(reopened)}")
-    print(f"- Unchanged: {len(unchanged)}")
-    print(f"- Skipped: {len(skipped)}")
-    if errors:
-        print(f"- Errors: {len(errors)}")
+    for action in ("created", "closed", "reopened", "unchanged", "skipped"):
+        print(f"- {action.capitalize()}: {len(groups[action])}")
+    if groups["error"]:
+        print(f"- Errors: {len(groups['error'])}")
 
 
 def main() -> int:

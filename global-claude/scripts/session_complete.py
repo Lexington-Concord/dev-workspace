@@ -15,7 +15,8 @@ import json
 import logging
 import re
 import sys
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 import yaml
@@ -26,11 +27,24 @@ sys.path.insert(0, str(Path(__file__).parent))
 from markdown_parser import MarkdownParser
 from plan_lifecycle import update_lifecycle
 
+# Constants
+PHASE_COMPLETE_THRESHOLD = 100.0
+FRONTMATTER_PARTS_MIN = 3
+
 # Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(levelname)s: %(message)s'
-)
+logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+
+
+@dataclass
+class SummaryContext:
+    """Context for generating session summary."""
+
+    plan_file: Path
+    frontmatter: dict
+    todo_stats: dict
+    current_phase: str | None
+    todowrite_stats: dict | None = None
+    explicit_summary: str | None = None
 
 
 def read_todowrite_state() -> dict[str, int]:
@@ -77,10 +91,7 @@ def read_todowrite_state() -> dict[str, int]:
     in_progress = sum(1 for t in todos if t.get("status") == "in_progress")
     pending = sum(1 for t in todos if t.get("status") == "pending")
 
-    logging.debug(
-        f"TodoWrite state: {completed}/{total} completed, "
-        f"{in_progress} in progress, {pending} pending"
-    )
+    logging.debug(f"TodoWrite state: {completed}/{total} completed, {in_progress} in progress, {pending} pending")
 
     return {
         "total": total,
@@ -120,7 +131,7 @@ def calculate_todo_progress(plan_content: str) -> dict[str, int]:
 
 def detect_current_phase(
     plan_content: str,
-    frontmatter: dict,
+    _frontmatter: dict,
 ) -> tuple[str | None, dict[str, float]]:
     """Detect which phase is currently in progress.
 
@@ -142,9 +153,7 @@ def detect_current_phase(
         phase_start = match.end()
 
         # Check if phase header contains completion marker (✅, COMPLETE, etc.)
-        header_marked_complete = bool(
-            re.search(r"✅|COMPLETE|complete|Done|done", full_phase_header)
-        )
+        header_marked_complete = bool(re.search(r"✅|COMPLETE|complete|Done|done", full_phase_header))
 
         # Extract clean phase name (without completion markers)
         phase_name = re.sub(r"\s*✅\s*COMPLETE\s*$", "", full_phase_header).strip()
@@ -171,27 +180,29 @@ def detect_current_phase(
 
         # If header is marked complete, treat as 100% even if no checkboxes
         if header_marked_complete:
-            progress = 100.0
+            progress = PHASE_COMPLETE_THRESHOLD
         elif total > 0:
             progress = completed / total * 100
         else:
             # No checkboxes and not marked complete - treat as 0%
             progress = 0.0
 
-        phases.append({
-            "name": phase_name,
-            "total": total,
-            "completed": completed,
-            "progress": progress,
-            "header_marked_complete": header_marked_complete,
-        })
+        phases.append(
+            {
+                "name": phase_name,
+                "total": total,
+                "completed": completed,
+                "progress": progress,
+                "header_marked_complete": header_marked_complete,
+            }
+        )
 
     # Build phase progress dict
     phase_progress = {p["name"]: p["progress"] for p in phases}
 
     # Find first phase that's NOT complete (progress < 100)
     for phase in phases:
-        if phase["progress"] < 100:
+        if phase["progress"] < PHASE_COMPLETE_THRESHOLD:
             return phase["name"], phase_progress
 
     # If all phases complete, return last phase
@@ -226,8 +237,40 @@ def detect_phase_execution(frontmatter: dict) -> dict | None:
     return None
 
 
+def _format_phase_execution_summary(phase_exec: dict) -> str:
+    """Format summary for an in-progress phase execution."""
+    parts = [f"Executing: {phase_exec['phase']}"]
+    if phase_exec["agents"]:
+        parts.append(f"{len(phase_exec['agents'])} agents spawned")
+    if phase_exec["tasks_total"] > 0:
+        progress = (phase_exec["tasks_completed"] / phase_exec["tasks_total"]) * 100
+        parts.append(f"{progress:.0f}% tasks complete")
+    return ", ".join(parts)
+
+
+def _get_session_todo_parts(
+    todowrite_stats: dict | None,
+    frontmatter: dict,
+    todo_stats: dict,
+) -> list[str]:
+    """Get todo completion parts for session summary."""
+    parts = []
+    if todowrite_stats and todowrite_stats["total"] > 0:
+        if todowrite_stats["completed"] > 0:
+            parts.append(f"Completed {todowrite_stats['completed']} todos this session")
+        if todowrite_stats["in_progress"] > 0:
+            parts.append(f"{todowrite_stats['in_progress']} in progress")
+    else:
+        last_session = frontmatter.get("last_session")
+        prev_completed = last_session.get("completed_todos", 0) if isinstance(last_session, dict) else 0
+        todos_this_session = todo_stats["completed"] - prev_completed
+        if todos_this_session > 0:
+            parts.append(f"Completed {todos_this_session} todos")
+    return parts
+
+
 def generate_session_summary(
-    plan_file: Path,
+    _plan_file: Path,
     frontmatter: dict,
     todo_stats: dict,
     current_phase: str | None,
@@ -248,43 +291,16 @@ def generate_session_summary(
     # Check for phase execution first
     phase_exec = detect_phase_execution(frontmatter)
     if phase_exec:
-        parts = []
-        parts.append(f"Executing: {phase_exec['phase']}")
-        if phase_exec['agents']:
-            parts.append(f"{len(phase_exec['agents'])} agents spawned")
-        if phase_exec['tasks_total'] > 0:
-            progress = (phase_exec['tasks_completed'] / phase_exec['tasks_total']) * 100
-            parts.append(f"{progress:.0f}% tasks complete")
-        return ", ".join(parts)
+        return _format_phase_execution_summary(phase_exec)
 
     # Hybrid approach: Use TodoWrite for session counts, plan checkboxes for progress
-    parts = []
-
-    # Session-level counts from TodoWrite (if available)
-    if todowrite_stats and todowrite_stats["total"] > 0:
-        completed = todowrite_stats["completed"]
-        in_progress = todowrite_stats["in_progress"]
-        if completed > 0:
-            parts.append(f"Completed {completed} todos this session")
-        if in_progress > 0:
-            parts.append(f"{in_progress} in progress")
-    else:
-        # Fall back to plan-based calculation
-        last_session = frontmatter.get("last_session")
-        prev_completed = (
-            last_session.get("completed_todos", 0)
-            if isinstance(last_session, dict)
-            else 0
-        )
-        todos_this_session = todo_stats["completed"] - prev_completed
-        if todos_this_session > 0:
-            parts.append(f"Completed {todos_this_session} todos")
+    parts = _get_session_todo_parts(todowrite_stats, frontmatter, todo_stats)
 
     # Current phase and overall progress from plan checkboxes
     if current_phase:
         # Check if phase appears complete (use phase_stats if available)
         phase_progress = todo_stats.get("phase_progress", {}).get(current_phase, None)
-        if phase_progress is not None and phase_progress >= 100:
+        if phase_progress is not None and phase_progress >= PHASE_COMPLETE_THRESHOLD:
             parts.append(f"Completed {current_phase}")
         else:
             parts.append(f"Working on {current_phase}")
@@ -294,122 +310,121 @@ def generate_session_summary(
     return ", ".join(parts) if parts else "Session in progress"
 
 
-def update_session_metadata(
+def _parse_plan_file(
     plan_file: Path,
-    dry_run: bool = False,
-    explicit_summary: str | None = None,
-) -> dict:
-    """Update plan frontmatter with session metadata.
+    parser: MarkdownParser,
+) -> tuple[object, dict] | None:
+    """Parse plan file and extract frontmatter.
 
     Args:
         plan_file: Path to plan markdown file
-        dry_run: If True, don't write changes (for testing)
-        explicit_summary: If provided, use this summary instead of auto-generating
+        parser: MarkdownParser instance
 
     Returns:
-        Dictionary with session metadata
+        Tuple of (parsed_doc, frontmatter) or None on error
     """
+    logging.info("Parsing plan file...")
     try:
-        plan_file = Path(plan_file).expanduser()
-        logging.info(f"Processing plan: {plan_file}")
-
-        if not plan_file.exists():
-            error_msg = f"Plan file not found: {plan_file}"
-            logging.error(error_msg)
-            print(f"❌ {error_msg}")
-            return {"status": "error", "error": error_msg}
-
-        # Parse plan
-        logging.info("Parsing plan file...")
-        parser = MarkdownParser()
         parsed = parser.parse_file(plan_file)
         logging.info(f"✓ Parsed plan ({len(parsed.raw_content)} chars)")
+        frontmatter = parsed.frontmatter or {}
+        logging.info(f"Frontmatter keys: {list(frontmatter.keys())}")
     except Exception as e:
         error_msg = f"Failed to parse plan file: {e}"
         logging.error(error_msg, exc_info=True)
         print(f"❌ {error_msg}")
-        return {"status": "error", "error": error_msg}
+        return None
+    else:
+        return parsed, frontmatter
 
-    try:
-        frontmatter = parsed.frontmatter or {}
-        logging.info(f"Frontmatter keys: {list(frontmatter.keys())}")
 
-        # Skip session tracking for completed plans
-        if frontmatter.get("status") == "completed":
-            logging.info("Plan is already completed, skipping session update")
-            print(f"✓ Plan {plan_file.name} is already completed")
-            return {
-                "status": "already_completed",
-                "plan_file": str(plan_file),
-                "message": "Plan already completed, no session update needed",
-            }
+def _calculate_progress(
+    parsed: object,
+    frontmatter: dict,
+) -> tuple[dict, str | None, dict | None]:
+    """Calculate todo progress, current phase, and todowrite stats.
 
-        # Calculate todo progress
-        logging.info("Calculating todo progress...")
-        todo_stats = calculate_todo_progress(parsed.raw_content)
+    Args:
+        parsed: Parsed markdown document
+        frontmatter: Plan frontmatter dict
 
-        # If execution_history exists, use it for better progress calculation
-        execution_history = frontmatter.get("execution_history", [])
-        if execution_history:
-            completed_phases = sum(
-                1 for p in execution_history
-                if isinstance(p, dict) and p.get("status") == "completed"
-            )
-            total_phases = len(execution_history)
-            if total_phases > 0:
-                # Override progress with execution_history data
-                todo_stats["progress"] = round((completed_phases / total_phases) * 100, 1)
-                todo_stats["total"] = total_phases
-                todo_stats["completed"] = completed_phases
-                todo_stats["pending"] = total_phases - completed_phases
-                logging.info(f"✓ Using execution_history: {completed_phases}/{total_phases} phases complete")
+    Returns:
+        Tuple of (todo_stats, current_phase, todowrite_stats)
 
-        logging.info(f"✓ Todo stats: {todo_stats['completed']}/{todo_stats['total']} complete ({todo_stats['progress']:.0f}%)")
+    Raises:
+        Exception: If progress calculation fails
+    """
+    # Calculate todo progress
+    logging.info("Calculating todo progress...")
+    todo_stats = calculate_todo_progress(parsed.raw_content)
 
-        # Detect current phase and per-phase progress
-        logging.info("Detecting current phase...")
-        current_phase, phase_progress = detect_current_phase(parsed.raw_content, frontmatter)
-        todo_stats["phase_progress"] = phase_progress
-        logging.info(f"✓ Current phase: {current_phase or 'N/A'}")
-        if current_phase and current_phase in phase_progress:
-            logging.info(f"✓ Phase progress: {phase_progress[current_phase]:.0f}%")
+    # If execution_history exists, use it for better progress calculation
+    execution_history = frontmatter.get("execution_history", [])
+    if execution_history:
+        completed_phases = sum(1 for p in execution_history if isinstance(p, dict) and p.get("status") == "completed")
+        total_phases = len(execution_history)
+        if total_phases > 0:
+            # Override progress with execution_history data
+            todo_stats["progress"] = round((completed_phases / total_phases) * 100, 1)
+            todo_stats["total"] = total_phases
+            todo_stats["completed"] = completed_phases
+            todo_stats["pending"] = total_phases - completed_phases
+            logging.info(f"✓ Using execution_history: {completed_phases}/{total_phases} phases complete")
 
-        # Read TodoWrite state for session-level counts
-        logging.info("Reading TodoWrite state...")
-        todowrite_stats = read_todowrite_state()
-        if todowrite_stats["total"] > 0:
-            logging.info(
-                f"✓ TodoWrite: {todowrite_stats['completed']}/{todowrite_stats['total']} "
-                f"completed, {todowrite_stats['in_progress']} in progress"
-            )
-        else:
-            logging.info("✓ No active TodoWrite state")
+    logging.info(
+        f"✓ Todo stats: {todo_stats['completed']}/{todo_stats['total']} complete ({todo_stats['progress']:.0f}%)"
+    )
 
-        # Generate summary (use explicit if provided)
-        logging.info("Generating session summary...")
-        if explicit_summary:
-            summary = explicit_summary
-            logging.info(f"✓ Using explicit summary: {summary}")
-        else:
-            summary = generate_session_summary(
-                plan_file, frontmatter, todo_stats, current_phase, todowrite_stats
-            )
-            logging.info(f"✓ Summary: {summary}")
-    except Exception as e:
-        error_msg = f"Failed to process plan content: {e}"
-        logging.error(error_msg, exc_info=True)
-        print(f"❌ {error_msg}")
-        return {"status": "error", "error": error_msg}
+    # Detect current phase and per-phase progress
+    logging.info("Detecting current phase...")
+    current_phase, phase_progress = detect_current_phase(parsed.raw_content, frontmatter)
+    todo_stats["phase_progress"] = phase_progress
+    logging.info(f"✓ Current phase: {current_phase or 'N/A'}")
+    if current_phase and current_phase in phase_progress:
+        logging.info(f"✓ Phase progress: {phase_progress[current_phase]:.0f}%")
+
+    # Read TodoWrite state for session-level counts
+    logging.info("Reading TodoWrite state...")
+    todowrite_stats = read_todowrite_state()
+    if todowrite_stats["total"] > 0:
+        logging.info(
+            f"✓ TodoWrite: {todowrite_stats['completed']}/{todowrite_stats['total']} "
+            f"completed, {todowrite_stats['in_progress']} in progress"
+        )
+    else:
+        logging.info("✓ No active TodoWrite state")
+
+    return todo_stats, current_phase, todowrite_stats
+
+
+def _build_session_metadata(
+    plan_file: Path,
+    frontmatter: dict,
+    todo_stats: dict,
+    progress_info: tuple[str | None, dict | None, str],
+) -> tuple[dict, dict, Path]:
+    """Build session metadata and updated frontmatter.
+
+    Args:
+        plan_file: Path to plan file
+        frontmatter: Current frontmatter dict
+        todo_stats: Todo statistics
+        progress_info: Tuple of (current_phase, todowrite_stats, summary)
+
+    Returns:
+        Tuple of (session_metadata, new_frontmatter, handoff_path)
+    """
+    current_phase, todowrite_stats, summary = progress_info
 
     # Determine handoff path
     plan_dir = plan_file.parent
     handoffs_dir = plan_dir / ".handoffs"
-    session_timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d-%H%M")
+    session_timestamp = datetime.now(UTC).strftime("%Y-%m-%d-%H%M")
     handoff_filename = f"session-{session_timestamp}.md"
     handoff_path = handoffs_dir / handoff_filename
 
     # Calculate todos_this_session: prefer TodoWrite for session counts
-    if todowrite_stats["total"] > 0:
+    if todowrite_stats and todowrite_stats["total"] > 0:
         todos_this_session = todowrite_stats["completed"]
     else:
         prev_completed = frontmatter.get("last_session", {}).get("completed_todos", 0)
@@ -417,10 +432,10 @@ def update_session_metadata(
 
     # Create session metadata
     session_metadata = {
-        "date": datetime.now(timezone.utc).isoformat(),
+        "date": datetime.now(UTC).isoformat(),
         "completed_todos": todo_stats["completed"],
         "todos_this_session": todos_this_session,
-        "todowrite_state": todowrite_stats if todowrite_stats["total"] > 0 else None,
+        "todowrite_state": todowrite_stats if todowrite_stats and todowrite_stats["total"] > 0 else None,
         "current_phase": current_phase,
         "summary": summary,
         "handoff_path": f".handoffs/{handoff_filename}",
@@ -438,75 +453,206 @@ def update_session_metadata(
         },
     }
 
-    if not dry_run:
-        try:
-            # Write updated frontmatter
-            logging.info("Reading plan file for update...")
-            with open(plan_file) as f:
-                content = f.read()
+    return session_metadata, new_frontmatter, handoff_path
 
-            # Replace or add frontmatter
-            logging.info("Updating frontmatter...")
-            if content.startswith("---"):
-                parts = content.split("---", 2)
-                if len(parts) >= 3:
-                    new_content = (
-                        "---\n"
-                        + yaml.dump(new_frontmatter, default_flow_style=False, sort_keys=False)
-                        + "---"
-                        + parts[2]
-                    )
-                else:
-                    new_content = content
-                    logging.warning("Malformed frontmatter detected, keeping original content")
-            else:
-                # No frontmatter, add it
-                logging.info("No frontmatter found, adding new frontmatter")
+
+def _update_frontmatter(
+    plan_file: Path,
+    new_frontmatter: dict,
+) -> dict | None:
+    """Write updated frontmatter to plan file and run lifecycle checks.
+
+    Args:
+        plan_file: Path to plan file
+        new_frontmatter: Updated frontmatter dict
+
+    Returns:
+        Dict with lifecycle actions taken, or None on error
+    """
+    try:
+        # Write updated frontmatter
+        logging.info("Reading plan file for update...")
+        with open(plan_file) as f:
+            content = f.read()
+
+        # Replace or add frontmatter
+        logging.info("Updating frontmatter...")
+        if content.startswith("---"):
+            parts = content.split("---", 2)
+            if len(parts) >= FRONTMATTER_PARTS_MIN:
                 new_content = (
-                    "---\n"
-                    + yaml.dump(new_frontmatter, default_flow_style=False, sort_keys=False)
-                    + "---\n\n"
-                    + content
+                    "---\n" + yaml.dump(new_frontmatter, default_flow_style=False, sort_keys=False) + "---" + parts[2]
                 )
-
-            logging.info(f"Writing updated content to {plan_file}...")
-            with open(plan_file, "w") as f:
-                f.write(new_content)
-
-            logging.info(f"✓ Successfully updated {plan_file.name}")
-            print(f"✓ Updated session metadata in {plan_file.name}")
-
-            # Check and update plan lifecycle (auto-complete, phase transitions)
-            logging.info("Checking plan lifecycle...")
-            lifecycle_actions = update_lifecycle(
-                plan_file,
-                auto_review=True,
-                auto_sync=True,
-                dry_run=False,
+            else:
+                new_content = content
+                logging.warning("Malformed frontmatter detected, keeping original content")
+        else:
+            # No frontmatter, add it
+            logging.info("No frontmatter found, adding new frontmatter")
+            new_content = (
+                "---\n" + yaml.dump(new_frontmatter, default_flow_style=False, sort_keys=False) + "---\n\n" + content
             )
-            if lifecycle_actions.get("plan_completed"):
-                print(f"✓ Plan auto-marked complete (100% progress)")
-            if lifecycle_actions.get("phase_transitioned"):
-                print(f"✓ Advanced to phase: {lifecycle_actions.get('new_phase')}")
-            if lifecycle_actions.get("notion_synced"):
-                print(f"✓ Status synced to Notion")
 
-        except Exception as e:
-            error_msg = f"Failed to write updated frontmatter: {e}"
-            logging.error(error_msg, exc_info=True)
-            print(f"❌ {error_msg}")
-            return {"status": "error", "error": error_msg}
+        logging.info(f"Writing updated content to {plan_file}...")
+        with open(plan_file, "w") as f:
+            f.write(new_content)
+
+        logging.info(f"✓ Successfully updated {plan_file.name}")
+        print(f"✓ Updated session metadata in {plan_file.name}")
+
+        # Check and update plan lifecycle (auto-complete, phase transitions)
+        logging.info("Checking plan lifecycle...")
+        lifecycle_actions = update_lifecycle(
+            plan_file,
+            auto_review=True,
+            auto_sync=True,
+            dry_run=False,
+        )
+        if lifecycle_actions.get("plan_completed"):
+            print("✓ Plan auto-marked complete (100% progress)")
+        if lifecycle_actions.get("phase_transitioned"):
+            print(f"✓ Advanced to phase: {lifecycle_actions.get('new_phase')}")
+        if lifecycle_actions.get("notion_synced"):
+            print("✓ Status synced to Notion")
+
+    except Exception as e:
+        error_msg = f"Failed to write updated frontmatter: {e}"
+        logging.error(error_msg, exc_info=True)
+        print(f"❌ {error_msg}")
+        return None
     else:
+        return lifecycle_actions
+
+
+def _print_session_summary(
+    session_metadata: dict,
+    todo_stats: dict,
+    paths: tuple[Path, Path],
+    dry_run: bool,
+) -> None:
+    """Print session summary to stdout.
+
+    Args:
+        session_metadata: Session metadata dict (includes current_phase)
+        todo_stats: Todo statistics
+        paths: Tuple of (handoff_path, plan_dir)
+        dry_run: Whether this is a dry run
+    """
+    handoff_path, plan_dir = paths
+    current_phase = session_metadata.get("current_phase")
+
+    if dry_run:
         print("Dry run - would update:")
 
-    # Print session info
-    print(f"\nSession Summary:")
+    print("\nSession Summary:")
     print(f"  Date: {session_metadata['date']}")
-    print(f"  Completed todos: {session_metadata['todos_this_session']} this session ({todo_stats['completed']} total)")
+    print(
+        f"  Completed todos: {session_metadata['todos_this_session']} this session ({todo_stats['completed']} total)"
+    )
     print(f"  Current phase: {current_phase or 'N/A'}")
     print(f"  Progress: {todo_stats['progress']:.0f}%")
-    print(f"  Summary: {summary}")
+    print(f"  Summary: {session_metadata['summary']}")
     print(f"  Handoff: {handoff_path.relative_to(plan_dir)}")
+
+
+def _generate_summary(ctx: SummaryContext) -> str:
+    """Generate session summary, using explicit if provided.
+
+    Args:
+        ctx: SummaryContext with plan data and optional explicit summary
+
+    Returns:
+        Summary string
+    """
+    if ctx.explicit_summary:
+        return ctx.explicit_summary
+    return generate_session_summary(
+        ctx.plan_file, ctx.frontmatter, ctx.todo_stats, ctx.current_phase, ctx.todowrite_stats
+    )
+
+
+def update_session_metadata(
+    plan_file: Path,
+    dry_run: bool = False,
+    explicit_summary: str | None = None,
+) -> dict:
+    """Update plan frontmatter with session metadata.
+
+    Args:
+        plan_file: Path to plan markdown file
+        dry_run: If True, don't write changes (for testing)
+        explicit_summary: If provided, use this summary instead of auto-generating
+
+    Returns:
+        Dictionary with session metadata
+    """
+    plan_file = Path(plan_file).expanduser()
+    logging.info(f"Processing plan: {plan_file}")
+
+    # Check file exists
+    if not plan_file.exists():
+        error_msg = f"Plan file not found: {plan_file}"
+        logging.error(error_msg)
+        print(f"❌ {error_msg}")
+        return {"status": "error", "error": error_msg}
+
+    # Step 1: Parse plan file (early return on error)
+    parser = MarkdownParser()
+    result = _parse_plan_file(plan_file, parser)
+    if result is None:
+        return {"status": "error", "error": "Failed to parse plan file"}
+    parsed, frontmatter = result
+
+    # Step 2: Check if already completed (early return)
+    if frontmatter.get("status") == "completed":
+        logging.info("Plan is already completed, skipping session update")
+        print(f"✓ Plan {plan_file.name} is already completed")
+        return {
+            "status": "already_completed",
+            "plan_file": str(plan_file),
+            "message": "Plan already completed, no session update needed",
+        }
+
+    # Step 3: Calculate progress
+    try:
+        todo_stats, current_phase, todowrite_stats = _calculate_progress(parsed, frontmatter)
+    except Exception as e:
+        error_msg = f"Failed to process plan content: {e}"
+        logging.error(error_msg, exc_info=True)
+        print(f"❌ {error_msg}")
+        return {"status": "error", "error": error_msg}
+
+    # Step 4: Generate summary and build session metadata
+    summary_ctx = SummaryContext(
+        plan_file=plan_file,
+        frontmatter=frontmatter,
+        todo_stats=todo_stats,
+        current_phase=current_phase,
+        todowrite_stats=todowrite_stats,
+        explicit_summary=explicit_summary,
+    )
+    summary = _generate_summary(summary_ctx)
+    progress_info = (current_phase, todowrite_stats, summary)
+    session_metadata, new_frontmatter, handoff_path = _build_session_metadata(
+        plan_file,
+        frontmatter,
+        todo_stats,
+        progress_info,
+    )
+
+    # Step 5: Update frontmatter (if not dry_run)
+    if not dry_run:
+        lifecycle_result = _update_frontmatter(plan_file, new_frontmatter)
+        if lifecycle_result is None:
+            return {"status": "error", "error": "Failed to write updated frontmatter"}
+
+    # Print session summary
+    _print_session_summary(
+        session_metadata,
+        todo_stats,
+        (handoff_path, plan_file.parent),
+        dry_run,
+    )
 
     return {
         "status": "success",
@@ -520,9 +666,7 @@ def update_session_metadata(
 
 def main():
     """CLI for session completion."""
-    parser = argparse.ArgumentParser(
-        description="Update plan with session completion metadata"
-    )
+    parser = argparse.ArgumentParser(description="Update plan with session completion metadata")
     # Accept plan_file as positional (optional) or via --plan flag
     parser.add_argument(
         "plan_file_positional",
@@ -546,7 +690,8 @@ def main():
         help="Show what would be updated without writing",
     )
     parser.add_argument(
-        "--verbose", "-v",
+        "--verbose",
+        "-v",
         action="store_true",
         help="Enable verbose logging",
     )

@@ -23,58 +23,67 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
+
+# Score thresholds
+SCORE_EXCELLENT = 90
+SCORE_GOOD = 70
+SCORE_ACCEPTABLE = 50
+
+# Validation limits
+MAX_VIOLATIONS_DISPLAY = 3
+MAX_UNIQUE_PATH_VIOLATIONS = 5
 
 
 class PlanValidator:
     """Validates plan files against fresh-context execution standard."""
 
     # Critical checks (20 points each)
-    CRITICAL_CHECKS = {
-        'has_background': 20,
-        'no_context_references': 20,
-        'has_verification': 20,
-        'has_success_criteria': 20,
+    CRITICAL_CHECKS: ClassVar[dict[str, int]] = {
+        "has_background": 20,
+        "no_context_references": 20,
+        "has_verification": 20,
+        "has_success_criteria": 20,
     }
 
     # Important checks (10 points each)
-    IMPORTANT_CHECKS = {
-        'absolute_paths': 10,
-        'dependencies_listed': 10,
+    IMPORTANT_CHECKS: ClassVar[dict[str, int]] = {
+        "absolute_paths": 10,
+        "dependencies_listed": 10,
     }
 
     # Context-dependent phrases to detect
-    CONTEXT_PHRASES = [
-        r'\bas\s+discussed\b',
-        r'\bmentioned\s+above\b',
-        r'\btalked\s+about\b',
-        r'\bearlier\b.*\bsection\b',
-        r'\bprevious\s+section\b',
-        r'\babove\s+section\b',
-        r'\bwe\s+discussed\b',
-        r'\bfrom\s+our\s+conversation\b',
+    CONTEXT_PHRASES: ClassVar[list[str]] = [
+        r"\bas\s+discussed\b",
+        r"\bmentioned\s+above\b",
+        r"\btalked\s+about\b",
+        r"\bearlier\b.*\bsection\b",
+        r"\bprevious\s+section\b",
+        r"\babove\s+section\b",
+        r"\bwe\s+discussed\b",
+        r"\bfrom\s+our\s+conversation\b",
     ]
 
     # Background section headers
-    BACKGROUND_HEADERS = [
-        r'^#+\s*Background',
-        r'^#+\s*Context',
-        r'^#+\s*Problem',
-        r'^#+\s*Overview',
+    BACKGROUND_HEADERS: ClassVar[list[str]] = [
+        r"^#+\s*Background",
+        r"^#+\s*Context",
+        r"^#+\s*Problem",
+        r"^#+\s*Overview",
     ]
 
     # Verification section headers
-    VERIFICATION_HEADERS = [
-        r'^#+\s*Verification',
-        r'^#+\s*Testing',
-        r'^#+\s*Test',
-        r'^#+\s*Validation',
+    VERIFICATION_HEADERS: ClassVar[list[str]] = [
+        r"^#+\s*Verification",
+        r"^#+\s*Testing",
+        r"^#+\s*Test",
+        r"^#+\s*Validation",
     ]
 
     # Success criteria patterns
-    SUCCESS_PATTERNS = [
-        r'^#+\s*Success\s+Criteria',
-        r'^\s*-\s*\[[ x]\]',  # Checkbox items
+    SUCCESS_PATTERNS: ClassVar[list[str]] = [
+        r"^#+\s*Success\s+Criteria",
+        r"^\s*-\s*\[[ x]\]",  # Checkbox items
     ]
 
     def __init__(self, plan_path: str, verbose: bool = False) -> None:
@@ -100,23 +109,23 @@ class PlanValidator:
 
         # Critical checks (20 points each)
         if self._check_has_background(content_without_frontmatter):
-            points += self.CRITICAL_CHECKS['has_background']
+            points += self.CRITICAL_CHECKS["has_background"]
 
         if self._check_no_context_references(content_without_frontmatter):
-            points += self.CRITICAL_CHECKS['no_context_references']
+            points += self.CRITICAL_CHECKS["no_context_references"]
 
         if self._check_has_verification(content_without_frontmatter):
-            points += self.CRITICAL_CHECKS['has_verification']
+            points += self.CRITICAL_CHECKS["has_verification"]
 
         if self._check_has_success_criteria(content_without_frontmatter):
-            points += self.CRITICAL_CHECKS['has_success_criteria']
+            points += self.CRITICAL_CHECKS["has_success_criteria"]
 
         # Important checks (10 points each)
         if self._check_absolute_paths(content_without_frontmatter):
-            points += self.IMPORTANT_CHECKS['absolute_paths']
+            points += self.IMPORTANT_CHECKS["absolute_paths"]
 
         if self._check_dependencies_listed(content_without_frontmatter):
-            points += self.IMPORTANT_CHECKS['dependencies_listed']
+            points += self.IMPORTANT_CHECKS["dependencies_listed"]
 
         self.score = points
         return self._format_results()
@@ -128,19 +137,20 @@ class PlanValidator:
             return False
 
         try:
-            self.content = self.plan_path.read_text(encoding='utf-8')
-            if self.verbose:
-                print(f"Read plan file: {self.plan_path} ({len(self.content)} chars)")
-            return True
+            self.content = self.plan_path.read_text(encoding="utf-8")
         except Exception as e:
             self.errors.append(f"Error reading plan file: {e}")
             return False
+        else:
+            if self.verbose:
+                print(f"Read plan file: {self.plan_path} ({len(self.content)} chars)")
+            return True
 
     def _strip_frontmatter(self, content: str) -> str:
         """Remove YAML frontmatter from content."""
         # Match frontmatter: ---\n...\n---
-        frontmatter_pattern = r'^---\n.*?\n---\n'
-        return re.sub(frontmatter_pattern, '', content, flags=re.DOTALL)
+        frontmatter_pattern = r"^---\n.*?\n---\n"
+        return re.sub(frontmatter_pattern, "", content, flags=re.DOTALL)
 
     def _check_has_background(self, content: str) -> bool:
         """Check if plan has background/context section."""
@@ -164,20 +174,20 @@ class PlanValidator:
             matches = re.finditer(pattern, content, re.IGNORECASE)
             for match in matches:
                 # Get line number
-                line_num = content[:match.start()].count('\n') + 1
+                line_num = content[: match.start()].count("\n") + 1
                 # Get context (20 chars before and after)
                 start = max(0, match.start() - 20)
                 end = min(len(content), match.end() + 20)
-                context = content[start:end].replace('\n', ' ')
+                context = content[start:end].replace("\n", " ")
                 violations.append(f"Line {line_num}: ...{context}...")
 
         if violations:
             self.errors.append(
                 f"Found {len(violations)} context-dependent phrase(s). "
-                "Replace with specific file references:\n  " + "\n  ".join(violations[:3])
+                "Replace with specific file references:\n  " + "\n  ".join(violations[:MAX_VIOLATIONS_DISPLAY])
             )
-            if len(violations) > 3:
-                self.warnings.append(f"... and {len(violations) - 3} more violations")
+            if len(violations) > MAX_VIOLATIONS_DISPLAY:
+                self.warnings.append(f"... and {len(violations) - MAX_VIOLATIONS_DISPLAY} more violations")
             return False
 
         if self.verbose:
@@ -193,7 +203,7 @@ class PlanValidator:
                 return True
 
         # Also check for code blocks with commands (bash, sh, etc.)
-        if re.search(r'```(bash|sh|shell|python)\n', content, re.IGNORECASE):
+        if re.search(r"```(bash|sh|shell|python)\n", content, re.IGNORECASE):
             if self.verbose:
                 print("✓ Has verification commands in code blocks")
             return True
@@ -208,12 +218,12 @@ class PlanValidator:
         """Check if plan has measurable success criteria."""
         # Check for success criteria header
         for pattern in self.SUCCESS_PATTERNS[:1]:  # Header pattern
-            if re.search(pattern, content, re.MULTILINE | re.IGNORECASE):
-                # Also verify it has checkbox items
-                if re.search(self.SUCCESS_PATTERNS[1], content, re.MULTILINE):
-                    if self.verbose:
-                        print("✓ Has success criteria with checkboxes")
-                    return True
+            has_header = re.search(pattern, content, re.MULTILINE | re.IGNORECASE)
+            has_checkboxes = re.search(self.SUCCESS_PATTERNS[1], content, re.MULTILINE)
+            if has_header and has_checkboxes:
+                if self.verbose:
+                    print("✓ Has success criteria with checkboxes")
+                return True
 
         self.errors.append(
             "Missing success criteria section. Add a 'Success Criteria' section "
@@ -225,20 +235,20 @@ class PlanValidator:
         """Check if file references use absolute paths."""
         # Find file-like references
         # Pattern: word.ext or path/to/file.ext
-        file_pattern = r'`([a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_.-]+)*\.[a-z]{2,5})`'
+        file_pattern = r"`([a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_.-]+)*\.[a-z]{2,5})`"
 
         violations = []
         for match in re.finditer(file_pattern, content):
             filepath = match.group(1)
             # Check if it's a relative path (not starting with / or ~)
-            if not filepath.startswith('/') and not filepath.startswith('~'):
+            if not filepath.startswith("/") and not filepath.startswith("~"):
                 # Skip common non-file references
-                if filepath in ['package.json', 'README.md', 'main.py']:
+                if filepath in ["package.json", "README.md", "main.py"]:
                     continue
                 violations.append(filepath)
 
         if violations:
-            unique_violations = list(set(violations))[:5]  # Show up to 5 unique
+            unique_violations = list(set(violations))[:MAX_UNIQUE_PATH_VIOLATIONS]
             self.warnings.append(
                 f"Found {len(violations)} relative path reference(s). "
                 f"Use absolute paths: {', '.join(unique_violations)}"
@@ -253,14 +263,14 @@ class PlanValidator:
         """Check if dependencies are explicitly listed."""
         # Look for dependency-related keywords
         dependency_patterns = [
-            r'(?i)^#+\s*Dependencies',
-            r'(?i)^#+\s*Requirements',
-            r'(?i)dependencies:\s*\n\s*-',
-            r'(?i)requires?:\s*\n\s*-',
-            r'(?i)install\s+',
-            r'(?i)pip\s+install',
-            r'(?i)npm\s+install',
-            r'(?i)apt\s+install',
+            r"(?i)^#+\s*Dependencies",
+            r"(?i)^#+\s*Requirements",
+            r"(?i)dependencies:\s*\n\s*-",
+            r"(?i)requires?:\s*\n\s*-",
+            r"(?i)install\s+",
+            r"(?i)pip\s+install",
+            r"(?i)npm\s+install",
+            r"(?i)apt\s+install",
         ]
 
         for pattern in dependency_patterns:
@@ -277,72 +287,71 @@ class PlanValidator:
     def _format_results(self) -> dict[str, Any]:
         """Format validation results."""
         return {
-            'valid': self.score >= 70,
-            'score': self.score,
-            'errors': self.errors,
-            'warnings': self.warnings,
-            'plan_path': str(self.plan_path),
-            'rating': self._get_rating(self.score)
+            "valid": self.score >= SCORE_GOOD,
+            "score": self.score,
+            "errors": self.errors,
+            "warnings": self.warnings,
+            "plan_path": str(self.plan_path),
+            "rating": self._get_rating(self.score),
         }
 
     def _get_rating(self, score: int) -> str:
         """Get rating based on score."""
-        if score >= 90:
+        if score >= SCORE_EXCELLENT:
             return "Excellent"
-        elif score >= 70:
+        if score >= SCORE_GOOD:
             return "Good"
-        elif score >= 50:
+        if score >= SCORE_ACCEPTABLE:
             return "Acceptable"
-        else:
-            return "Poor"
+        return "Poor"
 
 
-def print_human_readable(results: dict[str, Any], verbose: bool = False) -> None:
+def print_human_readable(results: dict[str, Any], _verbose: bool = False) -> None:
     """Print results in human-readable format."""
-    plan_name = Path(results['plan_path']).name
-    score = results['score']
-    rating = results['rating']
+    plan_name = Path(results["plan_path"]).name
+    score = results["score"]
+    rating = results["rating"]
 
     # Color codes
-    if score >= 90:
-        color = '\033[92m'  # Green
-    elif score >= 70:
-        color = '\033[93m'  # Yellow
+    if score >= SCORE_EXCELLENT:
+        color = "\033[92m"  # Green
+    elif score >= SCORE_GOOD:
+        color = "\033[93m"  # Yellow
     else:
-        color = '\033[91m'  # Red
-    reset = '\033[0m'
+        color = "\033[91m"  # Red
+    reset = "\033[0m"
 
-    print(f"\n{'='*70}")
+    print(f"\n{'=' * 70}")
     print(f"Plan Validation: {plan_name}")
-    print(f"{'='*70}")
+    print(f"{'=' * 70}")
     print(f"\nScore: {color}{score}/100{reset} ({rating})")
 
-    if results['errors']:
+    if results["errors"]:
         print(f"\n{color}✗{reset} Errors ({len(results['errors'])}):")
-        for i, error in enumerate(results['errors'], 1):
+        for i, error in enumerate(results["errors"], 1):
             print(f"  {i}. {error}")
 
-    if results['warnings']:
+    if results["warnings"]:
         print(f"\n⚠ Warnings ({len(results['warnings'])}):")
-        for i, warning in enumerate(results['warnings'], 1):
+        for i, warning in enumerate(results["warnings"], 1):
             print(f"  {i}. {warning}")
 
-    if not results['errors'] and not results['warnings']:
+    if not results["errors"] and not results["warnings"]:
         print(f"\n{color}✓{reset} All checks passed!")
 
-    print(f"\n{'='*70}\n")
+    print(f"\n{'=' * 70}\n")
 
 
 def main() -> int:
     """Main entry point."""
     parser = argparse.ArgumentParser(
-        description='Validate plan files against fresh-context execution standard',
+        description="Validate plan files against fresh-context execution standard",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=__doc__
+        epilog=__doc__,
     )
-    parser.add_argument('plan_file', help='Path to plan file to validate')
-    parser.add_argument('--json', action='store_true', help='Output results as JSON')
-    parser.add_argument('--verbose', '-v', action='store_true', help='Verbose output')
+    parser.add_argument("plan_file", help="Path to plan file to validate")
+    parser.add_argument("--json", action="store_true", help="Output results as JSON")
+    parser.add_argument("--verbose", "-v", action="store_true", help="Verbose output")
 
     args = parser.parse_args()
 
@@ -354,11 +363,11 @@ def main() -> int:
     if args.json:
         print(json.dumps(results, indent=2))
     else:
-        print_human_readable(results, verbose=args.verbose)
+        print_human_readable(results, _verbose=args.verbose)
 
     # Exit code based on validation
-    return 0 if results['valid'] else 1
+    return 0 if results["valid"] else 1
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     sys.exit(main())

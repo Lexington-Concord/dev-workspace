@@ -2,17 +2,18 @@
 """Update markdown plan frontmatter with Notion page IDs."""
 
 import hashlib
-import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
-import requests
 import yaml
+
+# Constants
+FRONTMATTER_PARTS_EXPECTED = 3
 
 
 def calculate_checksum(content: str) -> str:
     """Calculate MD5 checksum of content."""
-    return hashlib.md5(content.encode()).hexdigest()
+    return hashlib.md5(content.encode()).hexdigest()  # noqa: S324
 
 
 def update_plan_frontmatter():
@@ -45,10 +46,7 @@ def update_plan_frontmatter():
         # Calculate checksum (excluding frontmatter)
         if content.startswith("---"):
             parts = content.split("---", 2)
-            if len(parts) >= 3:
-                body = parts[2]
-            else:
-                body = content
+            body = parts[2] if len(parts) >= FRONTMATTER_PARTS_EXPECTED else content
         else:
             body = content
 
@@ -58,7 +56,7 @@ def update_plan_frontmatter():
         frontmatter = {
             "notion_page_id": page_id,
             "notion_database_id": database_id,
-            "last_synced": datetime.now(timezone.utc).isoformat(),
+            "last_synced": datetime.now(UTC).isoformat(),
             "sync_status": "synced",
             "checksum": checksum,
         }
@@ -67,23 +65,13 @@ def update_plan_frontmatter():
         if content.startswith("---"):
             # Has frontmatter, replace it
             parts = content.split("---", 2)
-            if len(parts) >= 3:
-                new_content = (
-                    "---\n"
-                    + yaml.dump(frontmatter, default_flow_style=False)
-                    + "---"
-                    + parts[2]
-                )
+            if len(parts) >= FRONTMATTER_PARTS_EXPECTED:
+                new_content = "---\n" + yaml.dump(frontmatter, default_flow_style=False) + "---" + parts[2]
             else:
                 new_content = content
         else:
             # No frontmatter, add it
-            new_content = (
-                "---\n"
-                + yaml.dump(frontmatter, default_flow_style=False)
-                + "---\n\n"
-                + content
-            )
+            new_content = "---\n" + yaml.dump(frontmatter, default_flow_style=False) + "---\n\n" + content
 
         with open(plan_path, "w") as f:
             f.write(new_content)

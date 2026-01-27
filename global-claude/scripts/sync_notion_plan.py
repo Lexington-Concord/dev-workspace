@@ -8,7 +8,8 @@ import os
 import re
 import sys
 import time
-from datetime import datetime, timezone
+import traceback
+from datetime import UTC, datetime
 from pathlib import Path
 
 import requests
@@ -27,6 +28,17 @@ REQUEST_TIMEOUT = 30
 # Notion API rate limit: 3 requests per second
 RATE_LIMIT_DELAY = 1.0 / 3.0  # ~0.333 seconds between requests
 
+# HTTP status codes
+HTTP_OK = 200
+
+# Magic number constants
+FRONTMATTER_PARTS = 3
+PHASE_COMPLETION_THRESHOLD = 100
+OPERATIONS_THRESHOLD = 100
+UPDATE_PROGRESS_INTERVAL = 10
+DELETE_PROGRESS_INTERVAL = 50
+MAX_PLAN_NAME_LENGTH = 50
+
 
 def load_config() -> dict:
     """Load Notion configuration."""
@@ -36,7 +48,11 @@ def load_config() -> dict:
 
 
 def calculate_checksum(content: str) -> str:
-    """Calculate MD5 checksum of content."""
+    """Calculate MD5 checksum of content.
+
+    Note: MD5 is used for content hashing and change detection only,
+    not for security or cryptographic purposes.
+    """
     return hashlib.md5(content.encode(), usedforsecurity=False).hexdigest()
 
 
@@ -118,9 +134,7 @@ def fetch_notion_page(page_id: str, token: str) -> dict[str, object]:
     base_url = "https://api.notion.com/v1"
 
     # Get page metadata
-    page_response = requests.get(
-        f"{base_url}/pages/{page_id}", headers=headers, timeout=REQUEST_TIMEOUT
-    )
+    page_response = requests.get(f"{base_url}/pages/{page_id}", headers=headers, timeout=REQUEST_TIMEOUT)
     page_response.raise_for_status()
     page_data = page_response.json()
 
@@ -265,7 +279,7 @@ def _extract_page_title(page_data: dict[str, object]) -> str:
 def sync_from_notion(
     plan_path: Path,
     token: str,
-    config: dict,
+    _config: dict,
     force: bool = False,
 ) -> dict:
     """Sync a plan from Notion to markdown.
@@ -292,7 +306,7 @@ def sync_from_notion(
         return {"status": "error", "error": error_msg}
 
     # Fetch Notion page
-    print(f"  Fetching from Notion...")
+    print("  Fetching from Notion...")
     notion_data = fetch_notion_page(notion_page_id, token)
 
     # Check if Notion has changes
@@ -334,23 +348,18 @@ def sync_from_notion(
     # Update frontmatter
     new_frontmatter = {
         **frontmatter,
-        "last_synced": datetime.now(timezone.utc).isoformat(),
+        "last_synced": datetime.now(UTC).isoformat(),
         "sync_status": "synced",
         "checksum": new_checksum,
     }
 
     # Write updated file
-    new_content = (
-        "---\n"
-        + yaml.dump(new_frontmatter, default_flow_style=False)
-        + "---\n\n"
-        + markdown_content
-    )
+    new_content = "---\n" + yaml.dump(new_frontmatter, default_flow_style=False) + "---\n\n" + markdown_content
 
     with open(plan_path, "w") as f:
         f.write(new_content)
 
-    print(f"  ✓ Pulled from Notion and updated markdown")
+    print("  ✓ Pulled from Notion and updated markdown")
 
     return {
         "status": "synced",
@@ -383,23 +392,21 @@ def _blocks_equal(block1: dict, block2: dict) -> bool:
         new_text = block2.get(block_type, {}).get("rich_text", [])
         return _rich_text_equal(existing_text, new_text)
 
-    elif block_type == "code":
+    if block_type == "code":
         existing_code = block1.get("code", {})
         new_code = block2.get("code", {})
-        return (
-            _rich_text_equal(existing_code.get("rich_text", []), new_code.get("rich_text", []))
-            and existing_code.get("language") == new_code.get("language")
-        )
+        return _rich_text_equal(
+            existing_code.get("rich_text", []), new_code.get("rich_text", [])
+        ) and existing_code.get("language") == new_code.get("language")
 
-    elif block_type == "to_do":
+    if block_type == "to_do":
         existing_todo = block1.get("to_do", {})
         new_todo = block2.get("to_do", {})
-        return (
-            _rich_text_equal(existing_todo.get("rich_text", []), new_todo.get("rich_text", []))
-            and existing_todo.get("checked") == new_todo.get("checked")
-        )
+        return _rich_text_equal(
+            existing_todo.get("rich_text", []), new_todo.get("rich_text", [])
+        ) and existing_todo.get("checked") == new_todo.get("checked")
 
-    elif block_type in ("bulleted_list_item", "numbered_list_item"):
+    if block_type in ("bulleted_list_item", "numbered_list_item"):
         existing_item = block1.get(block_type, {})
         new_item = block2.get(block_type, {})
         return _rich_text_equal(existing_item.get("rich_text", []), new_item.get("rich_text", []))
@@ -419,17 +426,350 @@ def _rich_text_equal(text1: list, text2: list) -> bool:
         True if text content is the same
     """
     # Extract plain text from both
-    plain1 = "".join(
-        item.get("text", {}).get("content", "")
-        for item in text1
-        if isinstance(item, dict)
-    )
-    plain2 = "".join(
-        item.get("text", {}).get("content", "")
-        for item in text2
-        if isinstance(item, dict)
-    )
+    plain1 = "".join(item.get("text", {}).get("content", "") for item in text1 if isinstance(item, dict))
+    plain2 = "".join(item.get("text", {}).get("content", "") for item in text2 if isinstance(item, dict))
     return plain1 == plain2
+
+
+class NotionSyncManager:
+    """Manages syncing a plan from markdown to Notion using differential sync."""
+
+    def __init__(
+        self,
+        plan_path: Path,
+        token: str,
+        config: dict,
+        force: bool = False,
+    ) -> None:
+        """Initialize the sync manager.
+
+        Args:
+            plan_path: Path to markdown plan file
+            token: Notion API token
+            config: Notion configuration
+            force: Force update even if no changes detected
+        """
+        self.plan_path = plan_path
+        self.token = token
+        self.config = config
+        self.force = force
+        self.headers = get_notion_headers(token)
+
+        # Parsed data (populated during sync)
+        self.parser = MarkdownParser()
+        self.parsed = self.parser.parse_file(plan_path)
+        self.frontmatter = self.parsed.frontmatter or {}
+        self.notion_page_id = self.frontmatter.get("notion_page_id")
+        self.current_checksum = calculate_checksum(self.parsed.raw_content)
+
+        # Build blocks
+        builder = NotionBlockBuilder()
+        self.blocks = builder.build_blocks(self.parsed.ast, page_title=self.parsed.title)
+        self.blocks = sanitize_for_notion(self.blocks)
+
+    def _check_changes_needed(self) -> bool:
+        """Check if sync is needed by comparing checksums.
+
+        Returns:
+            True if changes need to be synced, False otherwise
+        """
+        last_checksum = self.frontmatter.get("checksum")
+        if not self.force and last_checksum == self.current_checksum:
+            print("  No changes detected (checksum match)")
+            return False
+        return True
+
+    def _fetch_existing_blocks(self) -> list[dict]:
+        """Fetch all existing blocks from Notion page with pagination.
+
+        Returns:
+            List of existing Notion blocks
+        """
+        existing_blocks: list[dict] = []
+        has_more = True
+        start_cursor = None
+
+        while has_more:
+            params: dict[str, object] = {"page_size": 100}
+            if start_cursor:
+                params["start_cursor"] = start_cursor
+
+            response = requests.get(
+                f"https://api.notion.com/v1/blocks/{self.notion_page_id}/children",
+                headers=self.headers,
+                params=params,
+                timeout=REQUEST_TIMEOUT,
+            )
+            response.raise_for_status()
+            data = response.json()
+            existing_blocks.extend(data.get("results", []))
+            has_more = data.get("has_more", False)
+            start_cursor = data.get("next_cursor")
+
+        return existing_blocks
+
+    def _compare_blocks(
+        self,
+        existing: list[dict],
+        new: list[dict],
+    ) -> list[tuple[str, int, dict | None]]:
+        """Identify operations needed to sync blocks.
+
+        Args:
+            existing: Existing Notion blocks
+            new: New blocks to sync
+
+        Returns:
+            List of (operation_type, index, block_data) tuples
+        """
+        operations: list[tuple[str, int, dict | None]] = []
+
+        for i in range(max(len(existing), len(new))):
+            if i < len(existing) and i < len(new):
+                if not _blocks_equal(existing[i], new[i]):
+                    operations.append(("update", i, new[i]))
+            elif i >= len(new):
+                operations.append(("delete", i, None))
+            else:
+                operations.append(("insert", i, new[i]))
+
+        return operations
+
+    def _apply_updates(
+        self,
+        operations: list[tuple[str, int, dict | None]],
+        existing_blocks: list[dict],
+    ) -> None:
+        """Apply update operations to existing blocks.
+
+        Args:
+            operations: List of operations
+            existing_blocks: Existing Notion blocks
+        """
+        updates = sum(1 for op in operations if op[0] == "update")
+        update_count = 0
+
+        for op_type, idx, new_block_data in operations:
+            if op_type != "update" or new_block_data is None:
+                continue
+
+            block_id = existing_blocks[idx]["id"]
+            block_type = new_block_data.get("type")
+            update_payload = {block_type: new_block_data.get(block_type, {})}
+
+            requests.patch(
+                f"https://api.notion.com/v1/blocks/{block_id}",
+                headers=self.headers,
+                json=update_payload,
+                timeout=REQUEST_TIMEOUT,
+            )
+            time.sleep(RATE_LIMIT_DELAY)
+
+            update_count += 1
+            if update_count % UPDATE_PROGRESS_INTERVAL == 0:
+                print(f"  Progress: {update_count}/{updates} updates completed")
+
+    def _apply_deletes(
+        self,
+        operations: list[tuple[str, int, dict | None]],
+        existing_blocks: list[dict],
+    ) -> None:
+        """Apply delete operations (from end to start to preserve indices).
+
+        Args:
+            operations: List of operations
+            existing_blocks: Existing Notion blocks
+        """
+        deletes = sum(1 for op in operations if op[0] == "delete")
+        delete_ops = [op for op in operations if op[0] == "delete"]
+
+        for delete_count, (_, block_idx, _) in enumerate(reversed(delete_ops), start=1):
+            block_id = existing_blocks[block_idx]["id"]
+            requests.delete(
+                f"https://api.notion.com/v1/blocks/{block_id}",
+                headers=self.headers,
+                timeout=REQUEST_TIMEOUT,
+            )
+            time.sleep(RATE_LIMIT_DELAY)
+
+            if delete_count % DELETE_PROGRESS_INTERVAL == 0:
+                print(f"  Progress: {delete_count}/{deletes} deletes completed")
+
+    def _apply_inserts(
+        self,
+        operations: list[tuple[str, int, dict | None]],
+        existing_blocks: list[dict],
+    ) -> None:
+        """Apply insert operations at correct positions.
+
+        Args:
+            operations: List of operations
+            existing_blocks: Existing Notion blocks (modified in place)
+        """
+        for op_type, idx, new_block_data in operations:
+            if op_type != "insert" or new_block_data is None:
+                continue
+
+            after_id = None
+            if idx > 0 and idx - 1 < len(existing_blocks):
+                after_id = existing_blocks[idx - 1]["id"]
+
+            insert_payload: dict[str, object] = {"children": [new_block_data]}
+            if after_id:
+                insert_payload["after"] = after_id
+
+            response = requests.patch(
+                f"https://api.notion.com/v1/blocks/{self.notion_page_id}/children",
+                headers=self.headers,
+                json=insert_payload,
+                timeout=REQUEST_TIMEOUT,
+            )
+            response.raise_for_status()
+            time.sleep(RATE_LIMIT_DELAY)
+
+            if response.json().get("results"):
+                new_block = response.json()["results"][0]
+                existing_blocks.insert(idx, new_block)
+
+    def _create_new_page(self) -> tuple[str, str]:
+        """Create a new Notion page with blocks.
+
+        Returns:
+            Tuple of (page_id, page_url)
+        """
+        print("  Creating new Notion page...")
+
+        suggested_name = self.parser.suggest_plan_name(self.parsed)
+
+        page_payload = {
+            "parent": {"database_id": self.config["database_id"]},
+            "properties": {
+                "Name": {"title": [{"text": {"content": self.parsed.title[:100]}}]},
+                "Status": {"select": {"name": "Planning"}},
+                "Priority": {"select": {"name": "High"}},
+                "Workspace": {"select": {"name": "meta-work"}},
+                "Markdown Path": {"rich_text": [{"text": {"content": f"~/.claude/plans/{suggested_name}/main.md"}}]},
+                "Phase": {"select": {"name": "Planning"}},
+            },
+        }
+
+        response = requests.post(
+            "https://api.notion.com/v1/pages",
+            headers=self.headers,
+            json=page_payload,
+            timeout=REQUEST_TIMEOUT,
+        )
+        response.raise_for_status()
+        page_data = response.json()
+        page_id = page_data["id"]
+        page_url = page_data["url"]
+
+        # Add blocks in batches
+        batch_size = 100
+        for i in range(0, len(self.blocks), batch_size):
+            batch = self.blocks[i : i + batch_size]
+            response = requests.patch(
+                f"https://api.notion.com/v1/blocks/{page_id}/children",
+                headers=self.headers,
+                json={"children": batch},
+                timeout=REQUEST_TIMEOUT,
+            )
+            response.raise_for_status()
+
+        return page_id, page_url
+
+    def _update_frontmatter(self, page_id: str, page_url: str) -> None:
+        """Update the markdown file frontmatter with sync metadata.
+
+        Args:
+            page_id: Notion page ID
+            page_url: Notion page URL
+        """
+        new_frontmatter = {
+            **self.frontmatter,
+            "notion_page_id": page_id,
+            "notion_database_id": self.config["database_id"],
+            "last_synced": datetime.now(UTC).isoformat(),
+            "sync_status": "synced",
+            "checksum": self.current_checksum,
+        }
+
+        with open(self.plan_path) as f:
+            content = f.read()
+
+        if content.startswith("---"):
+            parts = content.split("---", 2)
+            if len(parts) >= FRONTMATTER_PARTS:
+                new_content = "---\n" + yaml.dump(new_frontmatter, default_flow_style=False) + "\n---" + parts[2]
+            else:
+                new_content = content
+        else:
+            new_content = "---\n" + yaml.dump(new_frontmatter, default_flow_style=False) + "---\n\n" + content
+
+        with open(self.plan_path, "w") as f:
+            f.write(new_content)
+
+        print(f"  ✓ Synced to Notion: {page_url}")
+
+    def _update_existing_page(self) -> str:
+        """Update an existing Notion page with differential sync.
+
+        Returns:
+            Page URL
+        """
+        print("  Updating existing Notion page with differential sync...")
+
+        existing_blocks = self._fetch_existing_blocks()
+        operations = self._compare_blocks(existing_blocks, self.blocks)
+
+        updates = sum(1 for op in operations if op[0] == "update")
+        deletes = sum(1 for op in operations if op[0] == "delete")
+        inserts = sum(1 for op in operations if op[0] == "insert")
+        total_ops = updates + deletes + inserts
+
+        if total_ops == 0:
+            print("  No changes needed")
+        else:
+            print(f"  Syncing {total_ops} changes ({updates} updates, {deletes} deletes, {inserts} inserts)")
+            if total_ops > OPERATIONS_THRESHOLD:
+                est_time = total_ops * RATE_LIMIT_DELAY
+                print(f"  Estimated time: {est_time / 60:.1f} minutes")
+
+        self._apply_updates(operations, existing_blocks)
+        self._apply_deletes(operations, existing_blocks)
+        self._apply_inserts(operations, existing_blocks)
+
+        return f"https://www.notion.so/{self.notion_page_id.replace('-', '')}"
+
+    def sync(self) -> dict:
+        """Main sync orchestrator.
+
+        Returns:
+            Sync result with status, page_id, url, checksum, blocks
+        """
+        if not self._check_changes_needed():
+            return {
+                "status": "unchanged",
+                "page_id": self.notion_page_id,
+                "checksum": self.current_checksum,
+            }
+
+        if self.notion_page_id:
+            page_url = self._update_existing_page()
+            page_id = self.notion_page_id
+        else:
+            page_id, page_url = self._create_new_page()
+            self.notion_page_id = page_id
+
+        self._update_frontmatter(page_id, page_url)
+
+        return {
+            "status": "synced",
+            "page_id": page_id,
+            "url": page_url,
+            "checksum": self.current_checksum,
+            "blocks": len(self.blocks),
+        }
 
 
 def sync_plan_to_notion(
@@ -449,256 +789,8 @@ def sync_plan_to_notion(
     Returns:
         Sync result with status, page_id, url
     """
-    # Parse plan
-    parser = MarkdownParser()
-    parsed = parser.parse_file(plan_path)
-
-    # Check if already synced
-    frontmatter = parsed.frontmatter or {}
-    notion_page_id = frontmatter.get("notion_page_id")
-    last_checksum = frontmatter.get("checksum")
-
-    # Calculate current checksum
-    current_checksum = calculate_checksum(parsed.raw_content)
-
-    if not force and last_checksum == current_checksum:
-        print(f"  No changes detected (checksum match)")
-        return {
-            "status": "unchanged",
-            "page_id": notion_page_id,
-            "checksum": current_checksum,
-        }
-
-    # Build Notion blocks
-    builder = NotionBlockBuilder()
-    blocks = builder.build_blocks(parsed.ast, page_title=parsed.title)
-    blocks = sanitize_for_notion(blocks)
-
-    headers = get_notion_headers(token)
-
-    # Update or create page
-    if notion_page_id:
-        # Update existing page with differential sync
-        print(f"  Updating existing Notion page with differential sync...")
-
-        # Fetch all existing blocks (with pagination)
-        existing_blocks = []
-        has_more = True
-        start_cursor = None
-
-        while has_more:
-            params: dict[str, object] = {"page_size": 100}
-            if start_cursor:
-                params["start_cursor"] = start_cursor
-
-            response = requests.get(
-                f"https://api.notion.com/v1/blocks/{notion_page_id}/children",
-                headers=headers,
-                params=params,
-                timeout=REQUEST_TIMEOUT,
-            )
-            response.raise_for_status()
-            data = response.json()
-            existing_blocks.extend(data.get("results", []))
-            has_more = data.get("has_more", False)
-            start_cursor = data.get("next_cursor")
-
-        # Differential sync with position-aware updates
-        operations = []  # List of (op_type, index, data) tuples
-
-        # Compare blocks and identify operations
-        start_time = time.time()
-        for i in range(max(len(existing_blocks), len(blocks))):
-            if i < len(existing_blocks) and i < len(blocks):
-                # Both exist at this position
-                if not _blocks_equal(existing_blocks[i], blocks[i]):
-                    # Content changed - update in place
-                    operations.append(("update", i, blocks[i]))
-            elif i >= len(blocks):
-                # Have existing but no new - delete it
-                operations.append(("delete", i, None))
-            else:
-                # Have new but no existing - insert it
-                operations.append(("insert", i, blocks[i]))
-
-        # Count operations by type
-        updates = sum(1 for op in operations if op[0] == "update")
-        deletes = sum(1 for op in operations if op[0] == "delete")
-        inserts = sum(1 for op in operations if op[0] == "insert")
-
-        total_ops = updates + deletes + inserts
-        if total_ops == 0:
-            print(f"  No changes needed")
-        else:
-            print(f"  Syncing {total_ops} changes ({updates} updates, {deletes} deletes, {inserts} inserts)")
-            if total_ops > 100:
-                est_time = total_ops * RATE_LIMIT_DELAY
-                print(f"  Estimated time: {est_time/60:.1f} minutes")
-
-        # Apply operations
-        # 1. Updates first (modify existing blocks in place)
-        update_count = 0
-        for op_type, idx, new_block_data in operations:
-            if op_type == "update":
-                block_id = existing_blocks[idx]["id"]
-                block_type = new_block_data.get("type")
-                update_payload = {block_type: new_block_data.get(block_type, {})}
-
-                requests.patch(
-                    f"https://api.notion.com/v1/blocks/{block_id}",
-                    headers=headers,
-                    json=update_payload,
-                    timeout=REQUEST_TIMEOUT,
-                )
-                time.sleep(RATE_LIMIT_DELAY)
-
-                update_count += 1
-                if update_count % 10 == 0:
-                    print(f"  Progress: {update_count}/{updates} updates completed")
-
-        # 2. Deletes (from end to start to preserve indices)
-        delete_ops = [(idx, op) for idx, op in enumerate(operations) if op[0] == "delete"]
-        delete_count = 0
-        for idx, (_, block_idx, _) in reversed(delete_ops):
-            block_id = existing_blocks[block_idx]["id"]
-            requests.delete(
-                f"https://api.notion.com/v1/blocks/{block_id}",
-                headers=headers,
-                timeout=REQUEST_TIMEOUT,
-            )
-            time.sleep(RATE_LIMIT_DELAY)
-
-            delete_count += 1
-            if delete_count % 50 == 0:
-                print(f"  Progress: {delete_count}/{deletes} deletes completed")
-
-        # 3. Inserts (at correct positions using 'after' parameter)
-        # Need to track the current Notion block IDs after deletions
-        for op_type, idx, new_block_data in operations:
-            if op_type == "insert":
-                # Find the block ID to insert after
-                after_id = None
-                if idx > 0:
-                    # Insert after the previous block
-                    # Need to find the actual Notion block ID at position idx-1
-                    if idx - 1 < len(existing_blocks):
-                        after_id = existing_blocks[idx - 1]["id"]
-
-                # Insert the block
-                insert_payload = {"children": [new_block_data]}
-                if after_id:
-                    insert_payload["after"] = after_id
-
-                response = requests.patch(
-                    f"https://api.notion.com/v1/blocks/{notion_page_id}/children",
-                    headers=headers,
-                    json=insert_payload,
-                    timeout=REQUEST_TIMEOUT,
-                )
-                response.raise_for_status()
-                time.sleep(RATE_LIMIT_DELAY)
-
-                # Update existing_blocks to include the newly inserted block
-                # (so subsequent inserts can reference it)
-                if response.json().get("results"):
-                    new_block = response.json()["results"][0]
-                    existing_blocks.insert(idx, new_block)
-
-        page_url = f"https://www.notion.so/{notion_page_id.replace('-', '')}"
-
-    else:
-        # Create new page
-        print(f"  Creating new Notion page...")
-
-        suggested_name = parser.suggest_plan_name(parsed)
-
-        page_payload = {
-            "parent": {"database_id": config["database_id"]},
-            "properties": {
-                "Name": {"title": [{"text": {"content": parsed.title[:100]}}]},
-                "Status": {"select": {"name": "Planning"}},
-                "Priority": {"select": {"name": "High"}},
-                "Workspace": {"select": {"name": "meta-work"}},
-                "Markdown Path": {
-                    "rich_text": [
-                        {"text": {"content": f"~/.claude/plans/{suggested_name}/main.md"}}
-                    ]
-                },
-                "Phase": {"select": {"name": "Planning"}},
-            },
-        }
-
-        response = requests.post(
-            "https://api.notion.com/v1/pages",
-            headers=headers,
-            json=page_payload,
-            timeout=REQUEST_TIMEOUT,
-        )
-        response.raise_for_status()
-        page_data = response.json()
-        notion_page_id = page_data["id"]
-        page_url = page_data["url"]
-
-        # Add blocks
-        batch_size = 100
-        for i in range(0, len(blocks), batch_size):
-            batch = blocks[i : i + batch_size]
-            response = requests.patch(
-                f"https://api.notion.com/v1/blocks/{notion_page_id}/children",
-                headers=headers,
-                json={"children": batch},
-                timeout=REQUEST_TIMEOUT,
-            )
-            response.raise_for_status()
-
-    # Update frontmatter
-    new_frontmatter = {
-        **frontmatter,
-        "notion_page_id": notion_page_id,
-        "notion_database_id": config["database_id"],
-        "last_synced": datetime.now(timezone.utc).isoformat(),
-        "sync_status": "synced",
-        "checksum": current_checksum,
-    }
-
-    # Write updated frontmatter
-    with open(plan_path) as f:
-        content = f.read()
-
-    # Replace or add frontmatter
-    if content.startswith("---"):
-        # Has frontmatter, replace it
-        parts = content.split("---", 2)
-        if len(parts) >= 3:
-            new_content = (
-                "---\n"
-                + yaml.dump(new_frontmatter, default_flow_style=False)
-                + "\n---"
-                + parts[2]
-            )
-        else:
-            new_content = content
-    else:
-        # No frontmatter, add it
-        new_content = (
-            "---\n"
-            + yaml.dump(new_frontmatter, default_flow_style=False)
-            + "---\n\n"
-            + content
-        )
-
-    with open(plan_path, "w") as f:
-        f.write(new_content)
-
-    print(f"  ✓ Synced to Notion: {page_url}")
-
-    return {
-        "status": "synced",
-        "page_id": notion_page_id,
-        "url": page_url,
-        "checksum": current_checksum,
-        "blocks": len(blocks),
-    }
+    manager = NotionSyncManager(plan_path, token, config, force)
+    return manager.sync()
 
 
 def normalize_text(text: str) -> str:
@@ -713,8 +805,7 @@ def normalize_text(text: str) -> str:
     # Convert to lowercase
     normalized = text.lower()
     # Collapse whitespace
-    normalized = " ".join(normalized.split())
-    return normalized
+    return " ".join(normalized.split())
 
 
 def extract_block_text(block: dict) -> str:
@@ -731,10 +822,14 @@ def extract_block_text(block: dict) -> str:
     if block_type == "to_do":
         rich_text = block.get("to_do", {}).get("rich_text", [])
         return _extract_rich_text(rich_text)
-    elif block_type in ("paragraph", "bulleted_list_item", "numbered_list_item"):
-        rich_text = block.get(block_type, {}).get("rich_text", [])
-        return _extract_rich_text(rich_text)
-    elif block_type in ("heading_1", "heading_2", "heading_3"):
+    if block_type in (
+        "paragraph",
+        "bulleted_list_item",
+        "numbered_list_item",
+        "heading_1",
+        "heading_2",
+        "heading_3",
+    ):
         rich_text = block.get(block_type, {}).get("rich_text", [])
         return _extract_rich_text(rich_text)
 
@@ -744,14 +839,14 @@ def extract_block_text(block: dict) -> str:
 def query_notion_database(
     database_id: str,
     token: str,
-    filter: dict | None = None
+    filter_pattern: dict | None = None,
 ) -> list[dict]:
     """Query Notion database with pagination.
 
     Args:
         database_id: Notion database ID
         token: Notion API token
-        filter: Optional filter dict for query
+        filter_pattern: Optional filter dict for query
 
     Returns:
         List of page objects from database
@@ -770,10 +865,10 @@ def query_notion_database(
         payload = {"page_size": 100}
         if start_cursor:
             payload["start_cursor"] = start_cursor
-        if filter:
-            payload["filter"] = filter
+        if filter_pattern:
+            payload["filter"] = filter_pattern
 
-        response = requests.post(url, headers=headers, json=payload)
+        response = requests.post(url, headers=headers, json=payload, timeout=REQUEST_TIMEOUT)
         response.raise_for_status()
         time.sleep(RATE_LIMIT_DELAY)  # 3 req/sec rate limit
 
@@ -808,8 +903,9 @@ def get_local_notion_page_ids(plans_dir: Path) -> set[str]:
             frontmatter = parsed.frontmatter or {}
             if notion_page_id := frontmatter.get("notion_page_id"):
                 page_ids.add(notion_page_id)
-        except Exception:
-            # Skip files with invalid frontmatter
+        except Exception as e:
+            # Skip files with invalid frontmatter - log for debugging if needed
+            print(f"  Warning: Could not parse {md_file}: {e}", file=sys.stderr)
             continue
 
     return page_ids
@@ -855,21 +951,17 @@ def suggest_plan_directory(page_title: str) -> str:
     """
     # Convert to lowercase, replace spaces/special chars with hyphens
     name = page_title.lower()
-    name = re.sub(r'[^a-z0-9]+', '-', name)
-    name = name.strip('-')
+    name = re.sub(r"[^a-z0-9]+", "-", name)
+    name = name.strip("-")
 
     # Limit length
-    if len(name) > 50:
-        name = name[:50].rstrip('-')
+    if len(name) > MAX_PLAN_NAME_LENGTH:
+        name = name[:MAX_PLAN_NAME_LENGTH].rstrip("-")
 
     return name or "untitled-plan"
 
 
-def create_markdown_from_notion(
-    page_data: dict,
-    blocks: list[dict],
-    plans_dir: Path
-) -> Path:
+def create_markdown_from_notion(page_data: dict, blocks: list[dict], plans_dir: Path) -> Path:
     """Create markdown file from Notion page.
 
     Args:
@@ -892,12 +984,13 @@ def create_markdown_from_notion(
     markdown_content = parse_notion_blocks(blocks)
 
     # Build frontmatter
+    # Note: MD5 is used for content hashing only, not for security
     frontmatter = {
         "notion_page_id": page_data["id"],
         "notion_database_id": page_data["parent"]["database_id"],
-        "last_synced": datetime.now(timezone.utc).isoformat(),
+        "last_synced": datetime.now(UTC).isoformat(),
         "sync_status": "synced",
-        "checksum": hashlib.md5(markdown_content.encode()).hexdigest(),
+        "checksum": hashlib.md5(markdown_content.encode(), usedforsecurity=False).hexdigest(),
     }
 
     # Write main.md
@@ -974,11 +1067,7 @@ def create_subplan_notion_page(
             "Category": {"select": {"name": category.capitalize()}},
             "Type": {"select": {"name": "Sub-Plan"}},
             "Workspace": {"select": {"name": "meta-work"}},
-            "Markdown Path": {
-                "rich_text": [
-                    {"text": {"content": str(subplan_file.relative_to(Path.home()))}}
-                ]
-            },
+            "Markdown Path": {"rich_text": [{"text": {"content": str(subplan_file.relative_to(Path.home()))}}]},
         },
     }
 
@@ -992,7 +1081,7 @@ def create_subplan_notion_page(
     )
     # Ignore database creation errors (optional tracking)
     db_page_id = None
-    if db_response.status_code == 200:
+    if db_response.status_code == HTTP_OK:
         db_page_id = db_response.json()["id"]
 
     # Update sub-plan frontmatter
@@ -1000,7 +1089,7 @@ def create_subplan_notion_page(
     frontmatter["notion_page_id"] = page_data["id"]
     frontmatter["notion_database_id"] = db_page_id or config["database_id"]
     frontmatter["checksum"] = calculate_checksum(parsed.raw_content)
-    frontmatter["last_synced"] = datetime.now(timezone.utc).isoformat()
+    frontmatter["last_synced"] = datetime.now(UTC).isoformat()
     frontmatter["sync_status"] = "synced"
 
     # Write updated frontmatter
@@ -1009,12 +1098,9 @@ def create_subplan_notion_page(
 
     if content.startswith("---"):
         parts = content.split("---", 2)
-        if len(parts) >= 3:
+        if len(parts) >= FRONTMATTER_PARTS:
             new_content = (
-                "---\n"
-                + yaml.dump(frontmatter, default_flow_style=False, sort_keys=False)
-                + "---"
-                + parts[2]
+                "---\n" + yaml.dump(frontmatter, default_flow_style=False, sort_keys=False) + "---" + parts[2]
             )
             with open(subplan_file, "w") as f:
                 f.write(new_content)
@@ -1059,6 +1145,171 @@ def generate_navigation_section(
     return "\n".join(nav_lines)
 
 
+def _sync_main_plan(
+    plan_dir: Path,
+    token: str,
+    config: dict,
+) -> str | None:
+    """Sync main.md and return parent page ID.
+
+    Args:
+        plan_dir: Path to plan directory
+        token: Notion API token
+        config: Notion configuration
+
+    Returns:
+        Parent page ID if successful, None otherwise
+    """
+    main_file = plan_dir / "main.md"
+    print("Step 1: Syncing main plan...")
+
+    try:
+        main_result = sync_plan_to_notion(main_file, token, config, force=False)
+        parent_page_id = main_result.get("page_id")
+    except Exception:
+        error_msg = traceback.format_exc()
+        print(f"Failed to sync main plan: {error_msg}")
+        return None
+    else:
+        if not parent_page_id:
+            print("Failed to get parent page ID")
+            return None
+
+        print(f"Main plan synced (page_id: {parent_page_id[:8]}...)")
+        return parent_page_id
+
+
+def _sync_subplans(
+    plan_dir: Path,
+    subplan_metadata: list[dict],
+    parent_page_id: str,
+    token: str,
+    config: dict,
+) -> tuple[list[dict], list[str]]:
+    """Sync all sub-plans to Notion.
+
+    Args:
+        plan_dir: Path to plan directory
+        subplan_metadata: List of sub-plan metadata
+        parent_page_id: Parent Notion page ID
+        token: Notion API token
+        config: Notion configuration
+
+    Returns:
+        Tuple of (synced_subplans, errors)
+    """
+    print("\nStep 2: Syncing sub-plans...")
+    synced_subplans: list[dict] = []
+    errors: list[str] = []
+
+    for metadata in subplan_metadata:
+        subplan_path = plan_dir / metadata["path"]
+
+        if not subplan_path.exists():
+            print(f"  Sub-plan not found: {metadata['path']}")
+            errors.append(f"File not found: {metadata['path']}")
+            continue
+
+        try:
+            print(f"  Syncing {metadata['title']}...")
+            result = create_subplan_notion_page(
+                subplan_file=subplan_path,
+                parent_page_id=parent_page_id,
+                category=metadata.get("category", "implementation"),
+                token=token,
+                config=config,
+            )
+
+            synced_subplans.append(
+                {
+                    **metadata,
+                    "page_id": result["page_id"],
+                    "url": result["url"],
+                }
+            )
+
+            print("    Synced to Notion")
+
+        except Exception:
+            error_msg = traceback.format_exc()
+            print(f"    Failed: {error_msg}")
+            errors.append(f"{metadata['title']}: {error_msg}")
+
+    return synced_subplans, errors
+
+
+def _update_navigation(
+    main_file: Path,
+    synced_subplans: list[dict],
+    token: str,
+    config: dict,
+) -> list[str]:
+    """Update navigation section in main.md.
+
+    Args:
+        main_file: Path to main.md
+        synced_subplans: List of synced sub-plan metadata
+        token: Notion API token
+        config: Notion configuration
+
+    Returns:
+        List of error messages (empty if successful)
+    """
+    if not synced_subplans:
+        return []
+
+    print("\nStep 3: Updating navigation section...")
+    errors: list[str] = []
+
+    try:
+        nav_section = generate_navigation_section(synced_subplans)
+
+        with open(main_file) as f:
+            content = f.read()
+
+        if "## Sub-Plans" in content:
+            pattern = r"## Sub-Plans.*?(?=\n## [^#]|\Z)"
+            content = re.sub(pattern, nav_section, content, flags=re.DOTALL)
+        else:
+            content += f"\n\n{nav_section}\n"
+
+        with open(main_file, "w") as f:
+            f.write(content)
+
+        sync_plan_to_notion(main_file, token, config, force=True)
+        print("Navigation section updated")
+
+    except Exception:
+        error_msg = traceback.format_exc()
+        print(f"  Failed to update navigation: {error_msg}")
+        errors.append(f"Navigation update: {error_msg}")
+
+    return errors
+
+
+def _print_decomposed_sync_summary(
+    synced_subplans: list[dict],
+    subplan_metadata: list[dict],
+    errors: list[str],
+) -> None:
+    """Print summary of decomposed plan sync.
+
+    Args:
+        synced_subplans: List of successfully synced sub-plans
+        subplan_metadata: Original list of sub-plan metadata
+        errors: List of error messages
+    """
+    print(f"\n{'=' * 60}")
+    if errors:
+        print(f"Partial success: {len(synced_subplans)}/{len(subplan_metadata)} synced")
+        print(f"Errors ({len(errors)}):")
+        for error in errors:
+            print(f"  - {error}")
+    else:
+        print(f"All {len(synced_subplans)} sub-plans synced successfully!")
+    print(f"{'=' * 60}\n")
+
+
 def sync_decomposed_plan(
     plan_dir: Path,
     subplan_metadata: list[dict],
@@ -1076,107 +1327,25 @@ def sync_decomposed_plan(
     Returns:
         Sync results with synced sub-plans and errors
     """
+    print(f"\n{'=' * 60}")
+    print("Syncing decomposed plan to Notion")
+    print(f"{'=' * 60}\n")
+
+    # Step 1: Sync main plan
+    parent_page_id = _sync_main_plan(plan_dir, token, config)
+    if not parent_page_id:
+        return {"status": "error", "error": "Main plan sync failed"}
+
+    # Step 2: Sync sub-plans
+    synced_subplans, errors = _sync_subplans(plan_dir, subplan_metadata, parent_page_id, token, config)
+
+    # Step 3: Update navigation
     main_file = plan_dir / "main.md"
+    nav_errors = _update_navigation(main_file, synced_subplans, token, config)
+    errors.extend(nav_errors)
 
-    print(f"\n{'='*60}")
-    print(f"Syncing decomposed plan to Notion")
-    print(f"{'='*60}\n")
-
-    # Step 1: Sync main.md first to get/create parent page ID
-    print("Step 1: Syncing main plan...")
-    try:
-        main_result = sync_plan_to_notion(main_file, token, config, force=False)
-        parent_page_id = main_result.get("page_id")
-
-        if not parent_page_id:
-            print("❌ Failed to get parent page ID")
-            return {
-                "status": "error",
-                "error": "Main plan sync failed",
-            }
-
-        print(f"✓ Main plan synced (page_id: {parent_page_id[:8]}...)")
-    except Exception as e:
-        print(f"❌ Failed to sync main plan: {e}")
-        return {
-            "status": "error",
-            "error": f"Main plan sync failed: {e}",
-        }
-
-    # Step 2: Sync each sub-plan
-    print("\nStep 2: Syncing sub-plans...")
-    synced_subplans = []
-    errors = []
-
-    for metadata in subplan_metadata:
-        subplan_path = plan_dir / metadata["path"]
-
-        if not subplan_path.exists():
-            print(f"⚠️  Sub-plan not found: {metadata['path']}")
-            errors.append(f"File not found: {metadata['path']}")
-            continue
-
-        try:
-            print(f"  Syncing {metadata['title']}...")
-            result = create_subplan_notion_page(
-                subplan_file=subplan_path,
-                parent_page_id=parent_page_id,
-                category=metadata.get("category", "implementation"),
-                token=token,
-                config=config,
-            )
-
-            synced_subplans.append({
-                **metadata,
-                "page_id": result["page_id"],
-                "url": result["url"],
-            })
-
-            print(f"    ✓ Synced to Notion")
-
-        except Exception as e:
-            print(f"    ❌ Failed: {e}")
-            errors.append(f"{metadata['title']}: {e}")
-
-    # Step 3: Generate navigation section in main.md (optional)
-    if synced_subplans:
-        print("\nStep 3: Updating navigation section...")
-        try:
-            nav_section = generate_navigation_section(synced_subplans)
-
-            # Update main.md with navigation
-            with open(main_file) as f:
-                content = f.read()
-
-            # Replace or append navigation section
-            if "## Sub-Plans" in content:
-                # Replace existing section
-                pattern = r"## Sub-Plans.*?(?=\n## [^#]|\Z)"
-                content = re.sub(pattern, nav_section, content, flags=re.DOTALL)
-            else:
-                # Append navigation section
-                content += f"\n\n{nav_section}\n"
-
-            with open(main_file, "w") as f:
-                f.write(content)
-
-            # Sync updated main.md to Notion
-            sync_plan_to_notion(main_file, token, config, force=True)
-            print("✓ Navigation section updated")
-
-        except Exception as e:
-            print(f"⚠️  Failed to update navigation: {e}")
-            errors.append(f"Navigation update: {e}")
-
-    print(f"\n{'='*60}")
-    if errors:
-        print(f"✅ Partial success: {len(synced_subplans)}/{len(subplan_metadata)} synced")
-        print(f"Errors ({len(errors)}):")
-        for error in errors:
-            print(f"  - {error}")
-    else:
-        print(f"✅ All {len(synced_subplans)} sub-plans synced successfully!")
-    print(f"{'='*60}\n")
+    # Print summary
+    _print_decomposed_sync_summary(synced_subplans, subplan_metadata, errors)
 
     return {
         "status": "success" if not errors else "partial",
@@ -1239,22 +1408,19 @@ def update_notion_checkbox(page_id: str, todo_text: str, token: str, checked: bo
     url = f"https://api.notion.com/v1/blocks/{block_id}"
     headers = get_notion_headers(token)
 
-    payload = {
-        "to_do": {
-            "checked": checked
-        }
-    }
+    payload = {"to_do": {"checked": checked}}
 
     try:
         response = requests.patch(url, headers=headers, json=payload, timeout=REQUEST_TIMEOUT)
         response.raise_for_status()
-
+    except Exception:
+        error_msg = traceback.format_exc()
+        print(f"  ✗ Failed to update checkbox: {error_msg}")
+        return False
+    else:
         check_mark = "✓" if checked else "○"
         print(f"  {check_mark} Updated Notion checkbox: {todo_text[:50]}...")
         return True
-    except Exception as e:
-        print(f"  ✗ Failed to update checkbox: {e}")
-        return False
 
 
 def calculate_phase_completion(plan_file: Path) -> dict[str, float]:
@@ -1272,7 +1438,7 @@ def calculate_phase_completion(plan_file: Path) -> dict[str, float]:
     # Skip frontmatter
     if content.startswith("---"):
         parts = content.split("---", 2)
-        if len(parts) >= 3:
+        if len(parts) >= FRONTMATTER_PARTS:
             content = parts[2]
 
     # Find all phase sections
@@ -1316,25 +1482,21 @@ def update_database_status(page_id: str, status: str, progress: float, token: st
     url = f"https://api.notion.com/v1/pages/{page_id}"
     headers = get_notion_headers(token)
 
-    payload = {
-        "properties": {
-            "Status": {"select": {"name": status}},
-            "Progress": {"number": progress}
-        }
-    }
+    payload = {"properties": {"Status": {"select": {"name": status}}, "Progress": {"number": progress}}}
 
     try:
         response = requests.patch(url, headers=headers, json=payload, timeout=REQUEST_TIMEOUT)
         response.raise_for_status()
-
+    except Exception:
+        error_msg = traceback.format_exc()
+        print(f"  ✗ Failed to update database: {error_msg}")
+        return False
+    else:
         print(f"  ✓ Updated database: {status} ({progress:.0f}%)")
         return True
-    except Exception as e:
-        print(f"  ✗ Failed to update database: {e}")
-        return False
 
 
-def generate_navigation_links(main_file: Path, sub_plan_refs: list[dict]) -> str:
+def generate_navigation_links(_main_file: Path, sub_plan_refs: list[dict]) -> str:
     """Generate markdown navigation section with Notion links.
 
     Args:
@@ -1350,7 +1512,7 @@ def generate_navigation_links(main_file: Path, sub_plan_refs: list[dict]) -> str
     # Group by category
     by_category: dict[str, list[dict]] = {}
     for ref in sub_plan_refs:
-        path_parts = Path(ref['path']).parts
+        path_parts = Path(ref["path"]).parts
         category = path_parts[0] if len(path_parts) > 1 else "Other"
         by_category.setdefault(category, []).append(ref)
 
@@ -1358,11 +1520,11 @@ def generate_navigation_links(main_file: Path, sub_plan_refs: list[dict]) -> str
     for category in sorted(by_category.keys()):
         nav += f"### {category.title()}\n"
         for ref in by_category[category]:
-            title = ref['title']
+            title = ref["title"]
 
             # Only use Notion link (file path links don't work in Notion)
-            if ref.get('notion_page_id'):
-                page_id = ref['notion_page_id'].replace('-', '')
+            if ref.get("notion_page_id"):
+                page_id = ref["notion_page_id"].replace("-", "")
                 notion_url = f"https://www.notion.so/{page_id}"
                 nav += f"- [{title}]({notion_url})\n"
             else:
@@ -1373,40 +1535,285 @@ def generate_navigation_links(main_file: Path, sub_plan_refs: list[dict]) -> str
     return nav
 
 
-def main():
-    """Main sync command."""
+def _handle_update_checkbox(args: argparse.Namespace, token: str) -> int:
+    """Handle --update-checkbox command.
+
+    Args:
+        args: Parsed command line arguments
+        token: Notion API token
+
+    Returns:
+        Exit code (0 for success, 1 for failure)
+    """
+    page_id, todo_text = args.update_checkbox
+    success = update_notion_checkbox(page_id, todo_text, token, checked=True)
+    return 0 if success else 1
+
+
+def _determine_progress_status(phases: dict[str, float]) -> tuple[str, float]:
+    """Determine overall status and progress from phase completion.
+
+    Args:
+        phases: Dictionary mapping phase name to completion percentage
+
+    Returns:
+        Tuple of (status, total_progress)
+    """
+    if not phases:
+        return "Not Started", 0.0
+
+    if all(p == PHASE_COMPLETION_THRESHOLD for p in phases.values()):
+        return "Complete", 100.0
+
+    if any(p > 0 for p in phases.values()):
+        return "In Progress", sum(phases.values()) / len(phases)
+
+    return "Not Started", 0.0
+
+
+def _handle_update_progress(args: argparse.Namespace, token: str) -> int:
+    """Handle --update-progress command.
+
+    Args:
+        args: Parsed command line arguments
+        token: Notion API token
+
+    Returns:
+        Exit code (0 for success, 1 for failure)
+    """
+    plan_file = Path(args.update_progress).expanduser()
+
+    if not plan_file.exists():
+        print(f"Error: Plan file not found: {plan_file}")
+        return 1
+
+    parser_obj = MarkdownParser()
+    parsed = parser_obj.parse_file(plan_file)
+    frontmatter = parsed.frontmatter or {}
+    page_id = frontmatter.get("notion_page_id")
+
+    if not page_id:
+        print(f"Error: Plan has no notion_page_id: {plan_file}")
+        return 1
+
+    phases = calculate_phase_completion(plan_file)
+    status, total_progress = _determine_progress_status(phases)
+    success = update_database_status(page_id, status, total_progress, token)
+    return 0 if success else 1
+
+
+def _handle_discover_new(
+    token: str,
+    config: dict,
+    plans_dir: Path,
+) -> None:
+    """Handle --discover-new command (or --all --pull discovery phase).
+
+    Args:
+        token: Notion API token
+        config: Notion configuration
+        plans_dir: Path to plans directory
+    """
+    print("\nDiscovering new plans from Notion...")
+    new_plans = discover_notion_only_plans(token, config)
+
+    if not new_plans:
+        print("No new plans found in Notion")
+        return
+
+    print(f"Found {len(new_plans)} new plan(s) in Notion:")
+    for page in new_plans:
+        title = _extract_page_title(page)
+        print(f"  - {title}")
+
+    print("\nCreating markdown files...")
+    for page in new_plans:
+        page_id = page["id"]
+        notion_data = fetch_notion_page(page_id, token)
+
+        try:
+            plan_file = create_markdown_from_notion(notion_data["page"], notion_data["blocks"], plans_dir)
+            print(f"  Created: {plan_file.relative_to(plans_dir)}")
+        except Exception:
+            error_msg = traceback.format_exc()
+            print(f"  Error creating {_extract_page_title(page)}: {error_msg}")
+
+
+def _collect_plan_files(
+    plans_dir: Path,
+    include_subplans: bool,
+) -> list[Path]:
+    """Collect all plan files to sync.
+
+    Args:
+        plans_dir: Path to plans directory
+        include_subplans: Whether to include sub-plans
+
+    Returns:
+        List of plan file paths
+    """
+    plan_files: list[Path] = []
+
+    # Find single-file plans
+    single_files = [f for f in plans_dir.glob("*.md") if f.is_file()]
+    plan_files.extend(single_files)
+
+    # Find directory-based plans
+    for item in plans_dir.iterdir():
+        if item.is_dir() and (item / "main.md").exists():
+            plan_files.append(item / "main.md")
+            if include_subplans:
+                plan_files.extend(discover_sub_plans(item))
+
+    return plan_files
+
+
+def _handle_sync_all(
+    args: argparse.Namespace,
+    token: str,
+    config: dict,
+    plans_dir: Path,
+    sync_direction: str,
+) -> None:
+    """Handle --all sync command.
+
+    Args:
+        args: Parsed command line arguments
+        token: Notion API token
+        config: Notion configuration
+        plans_dir: Path to plans directory
+        sync_direction: "push" or "pull"
+    """
+    plan_files = _collect_plan_files(plans_dir, args.include_subplans)
+
+    direction_label = "from Notion" if sync_direction == "pull" else "to Notion"
+    print(f"Syncing {len(plan_files)} plans {direction_label}...\n")
+
+    results: list[dict] = []
+    for plan_file in plan_files:
+        print(f"Syncing: {plan_file.stem}")
+        try:
+            if sync_direction == "pull":
+                result = sync_from_notion(plan_file, token, config, args.force)
+            else:
+                result = sync_plan_to_notion(plan_file, token, config, args.force)
+            results.append({"plan": plan_file.stem, **result})
+        except Exception:
+            error_msg = traceback.format_exc()
+            print(f"  Error: {error_msg}")
+            results.append({"plan": plan_file.stem, "status": "error", "error": error_msg})
+
+    print(f"\n{'=' * 60}")
+    print("Summary:")
+    for r in results:
+        status_icon = "+" if r["status"] in ["synced", "unchanged"] else "-"
+        print(f"  {status_icon} {r['plan']}: {r['status']}")
+
+
+def _handle_sync_single(
+    args: argparse.Namespace,
+    token: str,
+    config: dict,
+    plans_dir: Path,
+    sync_direction: str,
+) -> int:
+    """Handle single plan sync command.
+
+    Args:
+        args: Parsed command line arguments
+        token: Notion API token
+        config: Notion configuration
+        plans_dir: Path to plans directory
+        sync_direction: "push" or "pull"
+
+    Returns:
+        Exit code (0 for success, 1 for failure)
+    """
+    plan_file = find_plan_file(args.plan_name, plans_dir)
+    if not plan_file:
+        print(f"Error: Plan '{args.plan_name}' not found in {plans_dir}")
+        return 1
+
+    direction_label = "from Notion" if sync_direction == "pull" else "to Notion"
+    print(f"Syncing {direction_label}: {plan_file.name}")
+
+    try:
+        if sync_direction == "pull":
+            result = sync_from_notion(plan_file, token, config, args.force)
+        else:
+            result = sync_plan_to_notion(plan_file, token, config, args.force)
+    except Exception:
+        error_msg = traceback.format_exc()
+        print(f"\n{'=' * 60}")
+        print(f"Error: {error_msg}")
+        return 1
+    else:
+        print(f"\n{'=' * 60}")
+        print(f"Status: {result['status']}")
+        if result.get("url"):
+            print(f"Notion URL: {result['url']}")
+        if result.get("checksum"):
+            print(f"Checksum: {result['checksum']}")
+        return 0
+
+
+def _get_notion_token() -> str | None:
+    """Get Notion token from environment or settings.json.
+
+    Returns:
+        Notion API token or None if not found
+    """
+    token = os.environ.get("NOTION_TOKEN")
+    if token:
+        return token
+
+    try:
+        settings_path = Path.home() / ".claude" / "settings.json"
+        if settings_path.exists():
+            with open(settings_path) as f:
+                settings = json.load(f)
+                return settings.get("env", {}).get("NOTION_TOKEN")
+    except Exception as e:
+        print(f"  Warning: Could not read settings.json: {e}", file=sys.stderr)
+
+    return None
+
+
+def _create_argument_parser() -> argparse.ArgumentParser:
+    """Create and configure the argument parser.
+
+    Returns:
+        Configured ArgumentParser instance
+    """
     parser = argparse.ArgumentParser(description="Sync plans with Notion")
     parser.add_argument("plan_name", nargs="?", help="Plan name to sync")
     parser.add_argument("--all", action="store_true", help="Sync all plans")
-    parser.add_argument(
-        "--push", action="store_true", help="Push to Notion only (no pull)"
-    )
-    parser.add_argument(
-        "--pull", action="store_true", help="Pull from Notion only (no push)"
-    )
+    parser.add_argument("--push", action="store_true", help="Push to Notion only (no pull)")
+    parser.add_argument("--pull", action="store_true", help="Pull from Notion only (no push)")
     parser.add_argument("--force", action="store_true", help="Force sync even if unchanged")
     parser.add_argument(
         "--include-subplans",
         action="store_true",
-        help="When using --all with directory plans, also sync all sub-plans"
+        help="When using --all with directory plans, also sync all sub-plans",
     )
     parser.add_argument(
         "--update-checkbox",
         nargs=2,
         metavar=("PAGE_ID", "TODO_TEXT"),
-        help="Update a Notion checkbox based on todo completion"
+        help="Update a Notion checkbox based on todo completion",
     )
     parser.add_argument(
-        "--update-progress",
-        metavar="PLAN_FILE",
-        help="Calculate and update database progress for a plan"
+        "--update-progress", metavar="PLAN_FILE", help="Calculate and update database progress for a plan"
     )
     parser.add_argument(
-        "--discover-new",
-        action="store_true",
-        help="Discover and create markdown files for Notion-only plans"
+        "--discover-new", action="store_true", help="Discover and create markdown files for Notion-only plans"
     )
+    return parser
 
+
+def main() -> None:
+    """Main sync command."""
+    parser = _create_argument_parser()
     args = parser.parse_args()
 
     # Validate mutually exclusive flags
@@ -1414,185 +1821,34 @@ def main():
         print("Error: --push and --pull are mutually exclusive")
         sys.exit(1)
 
-    # Determine sync direction
-    # Default to push if neither specified
-    if args.pull:
-        sync_direction = "pull"
-    else:
-        sync_direction = "push"
+    # Determine sync direction (default to push)
+    sync_direction = "pull" if args.pull else "push"
 
-    # Load config
+    # Load config and token
     config = load_config()
-
-    # Get token from environment or settings.json
-    token = os.environ.get("NOTION_TOKEN")
-    if not token:
-        # Fallback: read from settings.json
-        try:
-            settings_path = Path.home() / ".claude" / "settings.json"
-            if settings_path.exists():
-                with open(settings_path) as f:
-                    settings = json.load(f)
-                    token = settings.get("env", {}).get("NOTION_TOKEN")
-        except Exception as e:
-            pass  # Continue to error below if still no token
-
+    token = _get_notion_token()
     if not token:
         print("Error: NOTION_TOKEN not found in environment or ~/.claude/settings.json")
         sys.exit(1)
 
     plans_dir = Path(config["plans_directory"]).expanduser()
 
-    # Handle checkbox update
+    # Dispatch to appropriate handler
     if args.update_checkbox:
-        page_id, todo_text = args.update_checkbox
-        success = update_notion_checkbox(page_id, todo_text, token, checked=True)
-        sys.exit(0 if success else 1)
+        sys.exit(_handle_update_checkbox(args, token))
 
-    # Handle progress update
     if args.update_progress:
-        plan_file = Path(args.update_progress).expanduser()
+        sys.exit(_handle_update_progress(args, token))
 
-        if not plan_file.exists():
-            print(f"Error: Plan file not found: {plan_file}")
-            sys.exit(1)
-
-        # Parse frontmatter to get notion_page_id
-        parser_obj = MarkdownParser()
-        parsed = parser_obj.parse_file(plan_file)
-        frontmatter = parsed.frontmatter or {}
-        page_id = frontmatter.get("notion_page_id")
-
-        if not page_id:
-            print(f"Error: Plan has no notion_page_id: {plan_file}")
-            sys.exit(1)
-
-        # Calculate phase completion
-        phases = calculate_phase_completion(plan_file)
-
-        # Determine overall status
-        if not phases:
-            status = "Not Started"
-            total_progress = 0.0
-        elif all(p == 100 for p in phases.values()):
-            status = "Complete"
-            total_progress = 100.0
-        elif any(p > 0 for p in phases.values()):
-            # Find which phase we're in
-            in_progress_phases = [name for name, pct in phases.items() if 0 < pct < 100]
-            if in_progress_phases:
-                status = "In Progress"
-            else:
-                status = "In Progress"
-            total_progress = sum(phases.values()) / len(phases)
-        else:
-            status = "Not Started"
-            total_progress = 0.0
-
-        # Update database
-        success = update_database_status(page_id, status, total_progress, token)
-        sys.exit(0 if success else 1)
-
-    # Handle discovery of new plans from Notion
     if args.discover_new or (args.all and sync_direction == "pull"):
-        print("\n🔍 Discovering new plans from Notion...")
-        new_plans = discover_notion_only_plans(token, config)
-
-        if new_plans:
-            print(f"Found {len(new_plans)} new plan(s) in Notion:")
-            for page in new_plans:
-                title = _extract_page_title(page)
-                print(f"  - {title}")
-
-            print("\nCreating markdown files...")
-            for page in new_plans:
-                page_id = page["id"]
-                # Fetch full page content
-                notion_data = fetch_notion_page(page_id, token)
-
-                try:
-                    plan_file = create_markdown_from_notion(
-                        notion_data["page"],
-                        notion_data["blocks"],
-                        plans_dir
-                    )
-                    print(f"  ✓ Created: {plan_file.relative_to(plans_dir)}")
-                except Exception as e:
-                    print(f"  ❌ Error creating {_extract_page_title(page)}: {e}")
-        else:
-            print("✅ No new plans found in Notion")
-
-        # If --discover-new only (not part of --all), exit here
+        _handle_discover_new(token, config, plans_dir)
         if args.discover_new and not args.all:
             sys.exit(0)
 
     if args.all:
-        # Sync all plans (both single files and directories)
-        plan_files = []
-
-        # Find single-file plans
-        single_files = [f for f in plans_dir.glob("*.md") if f.is_file()]
-        plan_files.extend(single_files)
-
-        # Find directory-based plans
-        for item in plans_dir.iterdir():
-            if item.is_dir() and (item / "main.md").exists():
-                # Add main.md
-                plan_files.append(item / "main.md")
-
-                # Optionally add all sub-plans
-                if args.include_subplans:
-                    plan_files.extend(discover_sub_plans(item))
-
-        direction_label = "from Notion" if sync_direction == "pull" else "to Notion"
-        print(f"Syncing {len(plan_files)} plans {direction_label}...\n")
-
-        results = []
-        for plan_file in plan_files:
-            print(f"Syncing: {plan_file.stem}")
-            try:
-                if sync_direction == "pull":
-                    result = sync_from_notion(plan_file, token, config, args.force)
-                else:
-                    result = sync_plan_to_notion(plan_file, token, config, args.force)
-                results.append({"plan": plan_file.stem, **result})
-            except Exception as e:
-                print(f"  ❌ Error: {e}")
-                results.append({"plan": plan_file.stem, "status": "error", "error": str(e)})
-
-        print(f"\n{'='*60}")
-        print("Summary:")
-        for r in results:
-            status_icon = "✓" if r["status"] in ["synced", "unchanged"] else "❌"
-            print(f"  {status_icon} {r['plan']}: {r['status']}")
-
+        _handle_sync_all(args, token, config, plans_dir, sync_direction)
     elif args.plan_name:
-        # Sync specific plan
-        plan_file = find_plan_file(args.plan_name, plans_dir)
-        if not plan_file:
-            print(f"Error: Plan '{args.plan_name}' not found in {plans_dir}")
-            sys.exit(1)
-
-        direction_label = "from Notion" if sync_direction == "pull" else "to Notion"
-        print(f"Syncing {direction_label}: {plan_file.name}")
-
-        try:
-            if sync_direction == "pull":
-                result = sync_from_notion(plan_file, token, config, args.force)
-            else:
-                result = sync_plan_to_notion(plan_file, token, config, args.force)
-
-            print(f"\n{'='*60}")
-            print(f"Status: {result['status']}")
-            if result.get("url"):
-                print(f"Notion URL: {result['url']}")
-            if result.get("checksum"):
-                print(f"Checksum: {result['checksum']}")
-        except Exception as e:
-            print(f"\n{'='*60}")
-            print(f"❌ Error: {e}")
-            sys.exit(1)
-
+        sys.exit(_handle_sync_single(args, token, config, plans_dir, sync_direction))
     else:
         parser.print_help()
         sys.exit(1)
