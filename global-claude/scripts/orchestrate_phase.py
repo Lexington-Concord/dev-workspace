@@ -26,6 +26,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 # Add scripts directory to path for local imports
@@ -82,6 +83,11 @@ class ImplementationResult:
 
 
 # --- Helper Functions ---
+
+# Exit codes
+EXIT_SUCCESS = 0
+EXIT_BLOCKED = 1
+EXIT_ERROR = 2
 
 
 def run_command(cmd: list[str], cwd: str | None = None) -> subprocess.CompletedProcess:
@@ -148,6 +154,82 @@ def parse_tasks_from_issue(body: str) -> list[dict]:
             description = match.group(2).strip()
             tasks.append({"description": description, "completed": completed})
     return tasks
+
+
+def post_orchestration_status(
+    state: OrchestrationState,
+    stage: str,
+    status: str,
+    details: str,
+    repo: str | None = None,
+) -> bool:
+    """Post orchestration status update to GitHub issue.
+
+    Posts a formatted comment showing current orchestration state, stage,
+    and any relevant details (errors, warnings, etc.).
+
+    Args:
+        state: Current orchestration state
+        stage: The stage being reported (e.g., "Pre-Validation", "Pre-Review")
+        status: Status emoji/text (e.g., "✅ PASSED", "❌ BLOCKED")
+        details: Detailed information about the status
+        repo: Optional repo in owner/repo format
+
+    Returns:
+        True if comment posted successfully, False otherwise
+    """
+    timestamp = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+    body_parts = [
+        f"## 🔄 Orchestration Update: {stage}",
+        "",
+        f"**Status**: {status}",
+        f"**State**: `{state.state.value.upper()}`",
+        f"**Time**: {timestamp}",
+        "",
+    ]
+
+    if details:
+        body_parts.append("### Details")
+        body_parts.append("")
+        body_parts.append(details)
+        body_parts.append("")
+
+    # Add resume instructions if blocked
+    if state.state == PhaseState.BLOCKED:
+        body_parts.extend(
+            [
+                "---",
+                "### Resume Instructions",
+                "",
+                "After addressing the issue above, resume with:",
+                "```bash",
+                f"/orchestrate-phase {state.issue_number} --resume",
+                "```",
+                "",
+            ]
+        )
+
+    body_parts.extend(
+        [
+            "---",
+            "_Posted by `/orchestrate-phase`_",
+        ]
+    )
+
+    body = "\n".join(body_parts)
+
+    args = ["gh", "issue", "comment", str(state.issue_number), "--body", body]
+    if repo:
+        args.extend(["--repo", repo])
+
+    result = run_command(args)
+    if result.returncode != 0:
+        logging.warning(f"Failed to post status to GitHub: {result.stderr}")
+        return False
+
+    logging.info(f"Posted orchestration status to #{state.issue_number}")
+    return True
 
 
 def get_phase_number_from_labels(labels: list[dict]) -> int | None:
@@ -223,9 +305,9 @@ def run_project_checks() -> ValidationResult:
     Returns:
         ValidationResult with pass/fail and details
     """
-    checks = {}
-    errors = []
-    warnings = []
+    checks: dict[str, bool] = {}
+    errors: list[str] = []
+    warnings: list[str] = []
 
     # Ruff check
     logging.info("Running ruff check...")
@@ -326,10 +408,53 @@ def validate_prerequisites(state: OrchestrationState, repo: str | None = None) -
 # --- Pre-Review Stage ---
 
 
+def validate_phase_plan(tasks: list[dict], body: str) -> tuple[list[str], list[str], list[str]]:
+    """Validate the phase plan for common issues.
+
+    Returns:
+        Tuple of (critical_issues, major_issues, low_issues)
+    """
+    critical: list[str] = []
+    major: list[str] = []
+    low: list[str] = []
+
+    # Critical: No tasks
+    if not tasks:
+        critical.append("No tasks found in phase issue")
+        return critical, major, low
+
+    # Major: Tasks with very short descriptions (likely incomplete)
+    min_task_length = 10
+    short_tasks = [t for t in tasks if len(t["description"]) < min_task_length]
+    if short_tasks:
+        major.append(f"{len(short_tasks)} task(s) have very short descriptions (<{min_task_length} chars)")
+
+    # Major: No acceptance criteria or test mentions
+    body_lower = body.lower()
+    has_acceptance_criteria = any(
+        term in body_lower for term in ["acceptance criteria", "requirements", "expected", "should"]
+    )
+    has_test_mention = any(term in body_lower for term in ["test", "verify", "validate", "check"])
+
+    if not has_acceptance_criteria:
+        low.append("No clear acceptance criteria found in issue body")
+
+    if not has_test_mention:
+        low.append("No testing requirements mentioned in issue body")
+
+    # Major: All tasks already completed (nothing to do)
+    completed = sum(1 for t in tasks if t["completed"])
+    if completed == len(tasks):
+        major.append("All tasks are already marked complete")
+
+    return critical, major, low
+
+
 def pre_review_phase(state: OrchestrationState, repo: str | None = None) -> ReviewResult:
     """Run pre-implementation architectural review.
 
-    Spawns architecture-reviewer agent to review the phase plan.
+    Validates the phase plan structure and content. Full architectural review
+    by an agent requires user intervention (run /review-quick or similar).
 
     Args:
         state: Current orchestration state
@@ -353,28 +478,45 @@ def pre_review_phase(state: OrchestrationState, repo: str | None = None) -> Revi
     body = issue.get("body", "")
     tasks = parse_tasks_from_issue(body)
 
-    # For now, auto-approve (agent spawning will be added in later phase)
-    # TODO: Spawn architecture-reviewer agent
     logging.info(f"Pre-reviewing phase plan: {title}")
     logging.info(f"Found {len(tasks)} tasks in phase")
 
-    # Placeholder: auto-approve if tasks exist
-    if not tasks:
-        return ReviewResult(
-            approved=False,
-            findings_critical=1,
-            findings_major=0,
-            findings_low=0,
-            findings_text="No tasks found in phase issue. Cannot proceed with empty phase.",
-        )
+    # Validate phase plan
+    critical, major, low = validate_phase_plan(tasks, body)
+
+    # Build findings text
+    findings_parts = []
+    if critical:
+        findings_parts.append("**Critical Issues:**")
+        findings_parts.extend([f"- {issue}" for issue in critical])
+    if major:
+        findings_parts.append("\n**Major Concerns:**")
+        findings_parts.extend([f"- {issue}" for issue in major])
+    if low:
+        findings_parts.append("\n**Suggestions:**")
+        findings_parts.extend([f"- {issue}" for issue in low])
+
+    findings_text = "\n".join(findings_parts) if findings_parts else "Phase plan validation passed"
+
+    # Auto-approve if no critical issues
+    approved = len(critical) == 0
+
+    if approved:
+        logging.info("Pre-review passed (automated validation)")
+    else:
+        logging.warning("Pre-review found critical issues")
+
+    # Note: Full architectural review by agent would require:
+    # 1. User runs: /review-quick --architecture-only
+    # 2. Or orchestration pauses for manual review approval
 
     return ReviewResult(
-        approved=True,
-        findings_critical=0,
-        findings_major=0,
-        findings_low=0,
-        findings_text="Phase plan approved (automated check - agent review pending)",
-        agent_id=None,  # Will be set when agent spawning is implemented
+        approved=approved,
+        findings_critical=len(critical),
+        findings_major=len(major),
+        findings_low=len(low),
+        findings_text=findings_text,
+        agent_id=None,  # No agent spawned - automated validation only
     )
 
 
@@ -778,20 +920,51 @@ def _handle_complete(
     print("=" * 50)
 
     if not dry_run:
-        # TODO: Prompt for user signoff before committing
-        # For now, just report completion
-        pass
+        # Post success to GitHub
+        post_orchestration_status(
+            state=state,
+            stage="Complete",
+            status="✅ COMPLETE",
+            details=f"Tasks: {results['tasks_completed']}/{results['tasks_total']}\n"
+            f"Review cycles: {results['review_cycles']}\n"
+            f"Files changed: {results['files_changed']}",
+            repo=repo,
+        )
 
-    return 0
+    return EXIT_SUCCESS
 
 
 def _handle_blocked(
     state: OrchestrationState,
-    _repo: str | None,
-    _dry_run: bool,
+    repo: str | None,
+    dry_run: bool,
 ) -> int:
     """Handle BLOCKED state - report block and return blocked exit code."""
     logging.warning(f"Orchestration BLOCKED: {state.blocked_reason}")
+
+    # Post status to GitHub (unless dry run)
+    if not dry_run:
+        # Determine stage from checkpoints
+        stage = "Unknown Stage"
+        if "pre_validation" in state.checkpoints and not state.checkpoints["pre_validation"].passed:
+            stage = "Pre-Validation"
+        elif "pre_review" in state.checkpoints and not state.checkpoints["pre_review"].passed:
+            stage = "Pre-Review"
+        elif "implementation" in state.checkpoints and not state.checkpoints["implementation"].passed:
+            stage = "Implementation"
+        elif "post_review" in state.checkpoints and not state.checkpoints["post_review"].passed:
+            stage = "Post-Review"
+        elif state.review_cycles >= state.max_review_cycles:
+            stage = "Review Cycle Limit"
+
+        post_orchestration_status(
+            state=state,
+            stage=stage,
+            status="❌ BLOCKED",
+            details=state.blocked_reason or "Unknown reason",
+            repo=repo,
+        )
+
     print("\n" + "=" * 50)
     print("ORCHESTRATION BLOCKED")
     print("=" * 50)
@@ -800,7 +973,7 @@ def _handle_blocked(
     print("To resume after addressing the issue:")
     print(f"  /orchestrate-phase {state.issue_number} --resume")
     print("=" * 50)
-    return 1
+    return EXIT_BLOCKED
 
 
 def _handle_failed(
@@ -810,7 +983,7 @@ def _handle_failed(
 ) -> int:
     """Handle FAILED state - return error exit code."""
     logging.error("Orchestration FAILED")
-    return 2
+    return EXIT_ERROR
 
 
 # Type alias for handler return types

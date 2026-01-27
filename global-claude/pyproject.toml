@@ -78,6 +78,8 @@ python_version = "3.11"
 warn_unused_ignores = true
 warn_redundant_casts = true
 warn_unused_configs = true
+# Tests use runtime sys.path manipulation that mypy can't follow
+exclude = ["tests/"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
