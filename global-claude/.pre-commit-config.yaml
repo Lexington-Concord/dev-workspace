@@ -26,3 +26,12 @@ repos:
   #       additional_dependencies:
   #         - types-PyYAML>=6.0.0
   #         - types-requests>=2.31.0
+
+  - repo: local
+    hooks:
+      - id: devspace-validate
+        name: DevSpace YAML validation
+        entry: global-claude/hooks/validate-devspace.sh
+        language: system
+        files: (^|/)devspace\.yaml$
+        pass_filenames: false
