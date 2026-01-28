@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
 from orchestrate_phase import (
     EXIT_BLOCKED,
+    EXIT_ERROR,
     EXIT_SUCCESS,
     ImplementationResult,
     ReviewFinding,
@@ -39,7 +40,10 @@ from orchestrate_phase import (
     _handle_pre_validation,
     _handle_re_review,
     attempt_auto_fixes,
+    close_issue,
     collect_review_findings,
+    create_commit,
+    create_pr,
     determine_fix_strategy,
     fix_review_issues,
     format_task_for_output,
@@ -50,6 +54,7 @@ from orchestrate_phase import (
     parse_tasks_from_issue,
     post_orchestration_status,
     pre_review_phase,
+    prompt_commit_signoff,
     run_project_checks,
     sync_issue_checkboxes,
     update_issue_checkbox,
@@ -1741,6 +1746,406 @@ class TestReviewCycleIntegration:
 
         assert state.increment_review_cycle() is False  # cycle 3 - exceeds limit
         assert state.review_cycles == 3
+
+
+# =============================================================================
+# Phase 5: Completion & Commit Tests
+# =============================================================================
+
+
+class TestPromptCommitSignoff:
+    """Tests for prompt_commit_signoff function."""
+
+    def test_signoff_auto_approve(self) -> None:
+        """Test auto_approve bypasses prompt."""
+        results = {
+            "issue_number": 42,
+            "tasks_completed": 5,
+            "tasks_total": 5,
+            "review_cycles": 1,
+            "files_changed": 3,
+            "diff_stat": "+100 -50",
+        }
+
+        # Should return True without prompting
+        assert prompt_commit_signoff(results, auto_approve=True) is True
+
+    def test_signoff_user_approves(self) -> None:
+        """Test user approves with 'y'."""
+        results = {
+            "issue_number": 42,
+            "tasks_completed": 5,
+            "tasks_total": 5,
+            "review_cycles": 1,
+            "files_changed": 3,
+            "diff_stat": None,
+        }
+
+        with (
+            patch("builtins.input", return_value="y"),
+            patch("sys.stdin.isatty", return_value=True),
+        ):
+            assert prompt_commit_signoff(results, auto_approve=False) is True
+
+    def test_signoff_user_approves_empty_input(self) -> None:
+        """Test user approves with empty input (default yes)."""
+        results = {
+            "issue_number": 42,
+            "tasks_completed": 5,
+            "tasks_total": 5,
+            "review_cycles": 1,
+            "files_changed": 3,
+            "diff_stat": None,
+        }
+
+        with (
+            patch("builtins.input", return_value=""),
+            patch("sys.stdin.isatty", return_value=True),
+        ):
+            assert prompt_commit_signoff(results, auto_approve=False) is True
+
+    def test_signoff_user_declines(self) -> None:
+        """Test user declines with 'n'."""
+        results = {
+            "issue_number": 42,
+            "tasks_completed": 5,
+            "tasks_total": 5,
+            "review_cycles": 1,
+            "files_changed": 3,
+            "diff_stat": None,
+        }
+
+        with (
+            patch("builtins.input", return_value="n"),
+            patch("sys.stdin.isatty", return_value=True),
+        ):
+            assert prompt_commit_signoff(results, auto_approve=False) is False
+
+    def test_signoff_non_interactive_error(self) -> None:
+        """Test non-interactive mode raises RuntimeError."""
+        results = {
+            "issue_number": 42,
+            "tasks_completed": 5,
+            "tasks_total": 5,
+            "review_cycles": 1,
+            "files_changed": 3,
+            "diff_stat": None,
+        }
+
+        with (
+            patch("sys.stdin.isatty", return_value=False),
+            pytest.raises(RuntimeError, match="--auto-approve"),
+        ):
+            prompt_commit_signoff(results, auto_approve=False)
+
+
+class TestCreatePr:
+    """Tests for create_pr function."""
+
+    def test_create_pr_success(self) -> None:
+        """Test successful PR creation."""
+        state = create_initial_state(42)
+        state.tasks_completed = 5
+        state.tasks_total = 5
+        state.review_cycles = 1
+
+        mock_issue = {"title": "Phase 1: Test Feature"}
+
+        def mock_run(cmd: list[str], **_kwargs: object) -> MagicMock:
+            mock = MagicMock()
+            if "branch" in cmd and "--show-current" in cmd:
+                mock.returncode = 0
+                mock.stdout = "feature-branch"
+            elif "push" in cmd:
+                mock.returncode = 0
+                mock.stdout = ""
+            elif "pr" in cmd and "create" in cmd:
+                mock.returncode = 0
+                mock.stdout = "https://github.com/owner/repo/pull/123"
+            mock.stderr = ""
+            return mock
+
+        with (
+            patch("orchestrate_phase.run_command", side_effect=mock_run),
+            patch("orchestrate_phase.get_issue_details", return_value=mock_issue),
+        ):
+            pr_url = create_pr(state, "abc1234", repo="owner/repo")
+
+        assert pr_url == "https://github.com/owner/repo/pull/123"
+
+    def test_create_pr_on_main_error(self) -> None:
+        """Test error when on main branch."""
+        state = create_initial_state(42)
+
+        with patch("orchestrate_phase.run_command") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0, stdout="main", stderr="")
+            with pytest.raises(RuntimeError, match=r"Cannot complete.*main"):
+                create_pr(state, "abc1234")
+
+    def test_create_pr_on_master_error(self) -> None:
+        """Test error when on master branch."""
+        state = create_initial_state(42)
+
+        with patch("orchestrate_phase.run_command") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0, stdout="master", stderr="")
+            with pytest.raises(RuntimeError, match=r"Cannot complete.*master"):
+                create_pr(state, "abc1234")
+
+    def test_create_pr_push_failure(self) -> None:
+        """Test error when push fails."""
+        state = create_initial_state(42)
+        mock_issue = {"title": "Test"}
+
+        def mock_run(cmd: list[str], **_kwargs: object) -> MagicMock:
+            mock = MagicMock()
+            if "branch" in cmd:
+                mock.returncode = 0
+                mock.stdout = "feature-branch"
+            elif "push" in cmd:
+                mock.returncode = 1
+                mock.stderr = "Permission denied"
+            mock.stderr = mock.stderr if hasattr(mock, "stderr") else ""
+            return mock
+
+        with (
+            patch("orchestrate_phase.run_command", side_effect=mock_run),
+            patch("orchestrate_phase.get_issue_details", return_value=mock_issue),
+            pytest.raises(RuntimeError, match="Failed to push"),
+        ):
+            create_pr(state, "abc1234")
+
+    def test_create_pr_gh_failure(self) -> None:
+        """Test error when gh pr create fails."""
+        state = create_initial_state(42)
+        mock_issue = {"title": "Test"}
+
+        def mock_run(cmd: list[str], **_kwargs: object) -> MagicMock:
+            mock = MagicMock()
+            if "branch" in cmd:
+                mock.returncode = 0
+                mock.stdout = "feature-branch"
+            elif "push" in cmd:
+                mock.returncode = 0
+                mock.stdout = ""
+            elif "pr" in cmd:
+                mock.returncode = 1
+                mock.stderr = "GraphQL: Could not resolve to a Repository"
+            mock.stderr = mock.stderr if hasattr(mock, "stderr") else ""
+            return mock
+
+        with (
+            patch("orchestrate_phase.run_command", side_effect=mock_run),
+            patch("orchestrate_phase.get_issue_details", return_value=mock_issue),
+            pytest.raises(RuntimeError, match="Failed to create PR"),
+        ):
+            create_pr(state, "abc1234")
+
+
+class TestCloseIssue:
+    """Tests for close_issue function."""
+
+    def test_close_issue_success(self) -> None:
+        """Test successful issue close."""
+        with patch("orchestrate_phase.run_command") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+            result = close_issue(42, "abc1234", repo="owner/repo")
+
+        assert result is True
+        mock_run.assert_called_once()
+        args = mock_run.call_args[0][0]
+        assert "gh" in args
+        assert "issue" in args
+        assert "close" in args
+        assert "42" in args
+
+    def test_close_issue_failure(self) -> None:
+        """Test close issue failure."""
+        with patch("orchestrate_phase.run_command") as mock_run:
+            mock_run.return_value = MagicMock(returncode=1, stderr="Not found")
+            result = close_issue(42, "abc1234")
+
+        assert result is False
+
+
+class TestHandleCompletePhase5:
+    """Tests for _handle_complete with Phase 5 enhancements."""
+
+    def test_handle_complete_dry_run(self) -> None:
+        """Test _handle_complete in dry run mode."""
+        state = create_initial_state(42)
+        state.state = PhaseState.COMPLETE
+        state.tasks_completed = 5
+        state.tasks_total = 5
+
+        with patch("orchestrate_phase.run_command") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0, stdout="")
+            result = _handle_complete(state, None, dry_run=True)
+
+        assert result == EXIT_SUCCESS
+
+    def test_handle_complete_signoff_declined(self) -> None:
+        """Test _handle_complete when user declines signoff."""
+        state = create_initial_state(42)
+        state.state = PhaseState.COMPLETE
+        state.tasks_completed = 5
+        state.tasks_total = 5
+        state.auto_approve = False
+
+        with (
+            patch("orchestrate_phase.run_command") as mock_run,
+            patch("orchestrate_phase.prompt_commit_signoff", return_value=False),
+        ):
+            mock_run.return_value = MagicMock(returncode=0, stdout="")
+            result = _handle_complete(state, None, dry_run=False)
+
+        assert result == EXIT_BLOCKED
+
+    def test_handle_complete_non_interactive_error(self) -> None:
+        """Test _handle_complete errors in non-interactive mode."""
+        state = create_initial_state(42)
+        state.state = PhaseState.COMPLETE
+        state.tasks_completed = 5
+        state.tasks_total = 5
+        state.auto_approve = False
+
+        with (
+            patch("orchestrate_phase.run_command") as mock_run,
+            patch(
+                "orchestrate_phase.prompt_commit_signoff",
+                side_effect=RuntimeError("Non-interactive requires --auto-approve"),
+            ),
+        ):
+            mock_run.return_value = MagicMock(returncode=0, stdout="")
+            result = _handle_complete(state, None, dry_run=False)
+
+        assert result == EXIT_ERROR
+
+    def test_handle_complete_commit_failure(self) -> None:
+        """Test _handle_complete when commit fails."""
+        state = create_initial_state(42)
+        state.state = PhaseState.COMPLETE
+        state.tasks_completed = 5
+        state.tasks_total = 5
+        state.auto_approve = True
+
+        with (
+            patch("orchestrate_phase.run_command") as mock_run,
+            patch("orchestrate_phase.prompt_commit_signoff", return_value=True),
+            patch("orchestrate_phase.create_commit", return_value=None),
+        ):
+            mock_run.return_value = MagicMock(returncode=0, stdout="")
+            result = _handle_complete(state, None, dry_run=False)
+
+        assert result == EXIT_ERROR
+
+    def test_handle_complete_pr_failure(self) -> None:
+        """Test _handle_complete when PR creation fails."""
+        state = create_initial_state(42)
+        state.state = PhaseState.COMPLETE
+        state.tasks_completed = 5
+        state.tasks_total = 5
+        state.auto_approve = True
+
+        with (
+            patch("orchestrate_phase.run_command") as mock_run,
+            patch("orchestrate_phase.prompt_commit_signoff", return_value=True),
+            patch("orchestrate_phase.create_commit", return_value="abc1234"),
+            patch(
+                "orchestrate_phase.create_pr",
+                side_effect=RuntimeError("Cannot complete on main"),
+            ),
+        ):
+            mock_run.return_value = MagicMock(returncode=0, stdout="")
+            result = _handle_complete(state, None, dry_run=False)
+
+        assert result == EXIT_ERROR
+
+    def test_handle_complete_full_flow(self) -> None:
+        """Test _handle_complete full flow: signoff -> commit -> PR -> close."""
+        state = create_initial_state(42)
+        state.state = PhaseState.COMPLETE
+        state.tasks_completed = 5
+        state.tasks_total = 5
+        state.auto_approve = True
+
+        with (
+            patch("orchestrate_phase.run_command") as mock_run,
+            patch("orchestrate_phase.prompt_commit_signoff", return_value=True),
+            patch("orchestrate_phase.create_commit", return_value="abc1234"),
+            patch(
+                "orchestrate_phase.create_pr",
+                return_value="https://github.com/owner/repo/pull/123",
+            ),
+            patch("orchestrate_phase.close_issue", return_value=True),
+            patch("orchestrate_phase.post_orchestration_status"),
+        ):
+            mock_run.return_value = MagicMock(returncode=0, stdout="")
+            result = _handle_complete(state, "owner/repo", dry_run=False)
+
+        assert result == EXIT_SUCCESS
+
+
+class TestCreateCommitPhase5:
+    """Tests for create_commit with Phase 5 changes (returns hash)."""
+
+    def test_create_commit_returns_hash(self) -> None:
+        """Test create_commit returns short hash on success."""
+        state = create_initial_state(42)
+        state.tasks_completed = 5
+        state.tasks_total = 5
+        mock_issue = {"title": "Test Phase"}
+
+        def mock_run(cmd: list[str], **_kwargs: object) -> MagicMock:
+            mock = MagicMock()
+            mock.returncode = 0
+            if "rev-parse" in cmd:
+                mock.stdout = "abc1234567890abcdef"
+            else:
+                mock.stdout = ""
+            mock.stderr = ""
+            return mock
+
+        with (
+            patch("orchestrate_phase.run_command", side_effect=mock_run),
+            patch("orchestrate_phase.get_issue_details", return_value=mock_issue),
+        ):
+            result = create_commit(state, repo="owner/repo")
+
+        assert result == "abc1234"
+
+    def test_create_commit_returns_none_on_failure(self) -> None:
+        """Test create_commit returns None on failure."""
+        state = create_initial_state(42)
+        mock_issue = {"title": "Test Phase"}
+
+        with (
+            patch("orchestrate_phase.run_command") as mock_run,
+            patch("orchestrate_phase.get_issue_details", return_value=mock_issue),
+        ):
+            mock_run.return_value = MagicMock(returncode=1, stdout="", stderr="error")
+            result = create_commit(state)
+
+        assert result is None
+
+
+class TestOrchestrationStateAutoApprove:
+    """Tests for auto_approve field in OrchestrationState."""
+
+    def test_auto_approve_default_false(self) -> None:
+        """Test auto_approve defaults to False."""
+        state = create_initial_state(42)
+        assert state.auto_approve is False
+
+    def test_auto_approve_serialization(self) -> None:
+        """Test auto_approve is serialized correctly."""
+        state = create_initial_state(42)
+        state.auto_approve = True
+
+        data = state.to_dict()
+        assert data["auto_approve"] is True
+
+        restored = OrchestrationState.from_dict(data)
+        assert restored.auto_approve is True
 
 
 if __name__ == "__main__":

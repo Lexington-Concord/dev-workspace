@@ -117,6 +117,8 @@ class OrchestrationState:
     task_records: list[TaskRecord] = field(default_factory=list)
     last_checkpoint_at: str | None = None
     checkpoint_interval_seconds: int = 300  # 5 minutes default
+    # Phase 5: Commit signoff automation
+    auto_approve: bool = False  # Skip commit signoff prompt (for CI/automation)
 
     def to_dict(self) -> dict:
         """Convert state to dictionary for JSON serialization."""

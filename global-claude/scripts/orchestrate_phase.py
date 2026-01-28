@@ -1796,7 +1796,47 @@ def present_results(state: OrchestrationState, _repo: str | None = None) -> dict
     }
 
 
-def create_commit(state: OrchestrationState, repo: str | None = None) -> bool:
+def prompt_commit_signoff(results: dict, auto_approve: bool = False) -> bool:
+    """Prompt user for commit signoff.
+
+    Args:
+        results: Results dict from present_results()
+        auto_approve: If True, skip prompt and return True
+
+    Returns:
+        True if user approves, False otherwise
+
+    Raises:
+        RuntimeError: If non-interactive without auto_approve flag
+    """
+    print("\n" + "=" * 50)
+    print("COMMIT SIGNOFF REQUIRED")
+    print("=" * 50)
+    print(f"Issue: #{results['issue_number']}")
+    print(f"Tasks: {results['tasks_completed']}/{results['tasks_total']}")
+    print(f"Review cycles: {results['review_cycles']}")
+    print(f"Files changed: {results['files_changed']}")
+    if results["diff_stat"]:
+        print("\nChanges:")
+        print(results["diff_stat"])
+    print("=" * 50)
+    print()
+
+    # Auto-approve if flag is set
+    if auto_approve:
+        logging.info("Auto-approve enabled - creating commit")
+        return True
+
+    # Require interactive terminal
+    if not sys.stdin.isatty():
+        msg = "Non-interactive mode requires --auto-approve flag for commit signoff"
+        raise RuntimeError(msg)
+
+    response = input("Create commit? [Y/n]: ").strip().lower()
+    return response in ("", "y", "yes")
+
+
+def create_commit(state: OrchestrationState, repo: str | None = None) -> str | None:
     """Create a commit for the completed phase.
 
     Args:
@@ -1804,7 +1844,7 @@ def create_commit(state: OrchestrationState, repo: str | None = None) -> bool:
         repo: Optional repo in owner/repo format
 
     Returns:
-        True if commit was created successfully
+        Short commit hash if successful, None on failure
     """
     issue = get_issue_details(state.issue_number, repo)
     title = issue.get("title", f"Phase #{state.issue_number}") if issue else f"Phase #{state.issue_number}"
@@ -1813,7 +1853,7 @@ def create_commit(state: OrchestrationState, repo: str | None = None) -> bool:
     result = run_command(["git", "add", "-A"])
     if result.returncode != 0:
         logging.error(f"Failed to stage changes: {result.stderr}")
-        return False
+        return None
 
     # Create commit message
     commit_msg = f"""feat: {title}
@@ -1826,13 +1866,123 @@ Review cycles: {state.review_cycles}
 Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
 """
 
-    # Create commit using heredoc
+    # Create commit
     result = run_command(["git", "commit", "-m", commit_msg])
     if result.returncode != 0:
         logging.error(f"Failed to create commit: {result.stderr}")
+        return None
+
+    # Get the commit hash
+    result = run_command(["git", "rev-parse", "HEAD"])
+    if result.returncode != 0:
+        logging.error(f"Failed to get commit hash: {result.stderr}")
+        return None
+
+    commit_hash = result.stdout.strip()[:7]  # Short hash
+    logging.info(f"Commit created: {commit_hash}")
+    return commit_hash
+
+
+def create_pr(
+    state: OrchestrationState,
+    commit_hash: str,
+    repo: str | None = None,
+) -> str:
+    """Create a pull request for the completed phase.
+
+    Args:
+        state: Current orchestration state
+        commit_hash: Short commit hash to include in PR
+        repo: Optional repo in owner/repo format
+
+    Returns:
+        PR URL if successful
+
+    Raises:
+        RuntimeError: If on main/master branch or PR creation fails
+    """
+    # Check if on main branch (error - require feature branch)
+    result = run_command(["git", "branch", "--show-current"])
+    if result.returncode != 0:
+        msg = f"Failed to get current branch: {result.stderr}"
+        raise RuntimeError(msg)
+
+    current_branch = result.stdout.strip()
+    if current_branch in ("main", "master"):
+        msg = (
+            f"Cannot complete orchestration on {current_branch} branch. "
+            "Please work on a feature branch to enable PR creation."
+        )
+        raise RuntimeError(msg)
+
+    # Get issue details for PR title
+    issue = get_issue_details(state.issue_number, repo)
+    title = issue.get("title", f"Phase #{state.issue_number}") if issue else f"Phase #{state.issue_number}"
+
+    # Build PR body
+    body = f"""## Summary
+
+Completes phase #{state.issue_number}: {title}
+
+- Tasks completed: {state.tasks_completed}/{state.tasks_total}
+- Review cycles: {state.review_cycles}
+- Commit: {commit_hash}
+
+Closes #{state.issue_number}
+
+---
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+"""
+
+    # Push branch to remote first
+    result = run_command(["git", "push", "-u", "origin", current_branch])
+    if result.returncode != 0:
+        msg = f"Failed to push branch: {result.stderr}"
+        raise RuntimeError(msg)
+
+    # Create PR using gh CLI
+    cmd = ["gh", "pr", "create", "--title", f"feat: {title}", "--body", body]
+    if repo:
+        cmd.extend(["--repo", repo])
+
+    result = run_command(cmd)
+    if result.returncode != 0:
+        msg = f"Failed to create PR: {result.stderr}"
+        raise RuntimeError(msg)
+
+    # Extract PR URL from output
+    pr_url = result.stdout.strip()
+    logging.info(f"PR created: {pr_url}")
+    return pr_url
+
+
+def close_issue(
+    issue_number: int,
+    commit_hash: str,
+    repo: str | None = None,
+) -> bool:
+    """Close the GitHub issue with completion comment.
+
+    Args:
+        issue_number: GitHub issue number
+        commit_hash: Commit hash to include in comment
+        repo: Optional repo in owner/repo format
+
+    Returns:
+        True if closed successfully
+    """
+    comment = f"✅ Phase complete!\n\nCommit: {commit_hash}"
+
+    cmd = ["gh", "issue", "close", str(issue_number), "--comment", comment]
+    if repo:
+        cmd.extend(["--repo", repo])
+
+    result = run_command(cmd)
+    if result.returncode != 0:
+        logging.error(f"Failed to close issue: {result.stderr}")
         return False
 
-    logging.info("Commit created successfully")
+    logging.info(f"Closed issue #{issue_number}")
     return True
 
 
@@ -2116,33 +2266,86 @@ def _handle_complete(
     repo: str | None,
     dry_run: bool,
 ) -> int:
-    """Handle COMPLETE state - present results and return success."""
+    """Handle COMPLETE state - get signoff, create commit, create PR, close issue.
+
+    Args:
+        state: Current orchestration state
+        repo: Optional repo in owner/repo format
+        dry_run: If True, don't make changes
+
+    Returns:
+        Exit code
+    """
     logging.info("=== Orchestration Complete ===")
+
     results = present_results(state, repo)
+
+    # Dry run - just show results
+    if dry_run:
+        print("\n" + "=" * 50)
+        print("PHASE ORCHESTRATION COMPLETE (DRY RUN)")
+        print("=" * 50)
+        print(f"Issue: #{results['issue_number']}")
+        print(f"Tasks: {results['tasks_completed']}/{results['tasks_total']}")
+        print(f"Review cycles: {results['review_cycles']}")
+        print(f"Files changed: {results['files_changed']}")
+        if results["diff_stat"]:
+            print("\nChanges:")
+            print(results["diff_stat"])
+        print("=" * 50)
+        return EXIT_SUCCESS
+
+    # Prompt for commit signoff
+    try:
+        if not prompt_commit_signoff(results, state.auto_approve):
+            logging.info("User declined commit signoff")
+            print("\nCommit declined. Orchestration paused.")
+            print(f"To resume: /orchestrate-phase {state.issue_number} --resume")
+            return EXIT_BLOCKED
+    except RuntimeError:
+        logging.exception("Commit signoff failed")
+        print("Use --auto-approve flag for non-interactive mode.")
+        return EXIT_ERROR
+
+    # Create commit
+    commit_hash = create_commit(state, repo)
+    if not commit_hash:
+        logging.error("Failed to create commit")
+        return EXIT_ERROR
+
+    logging.info(f"Commit created: {commit_hash}")
+
+    # Create PR (required - errors if on main branch)
+    try:
+        pr_url = create_pr(state, commit_hash, repo)
+    except RuntimeError:
+        logging.exception("PR creation failed")
+        return EXIT_ERROR
+
+    # Close issue (PR will link via "Closes #N" but we also post status)
+    close_issue(state.issue_number, commit_hash, repo)
+
+    # Post final status
+    post_orchestration_status(
+        state=state,
+        stage="Complete",
+        status="✅ COMPLETE",
+        details=(
+            f"Tasks: {results['tasks_completed']}/{results['tasks_total']}\n"
+            f"Review cycles: {results['review_cycles']}\n"
+            f"Files changed: {results['files_changed']}\n"
+            f"Commit: {commit_hash}\n"
+            f"PR: {pr_url}"
+        ),
+        repo=repo,
+    )
+
     print("\n" + "=" * 50)
     print("PHASE ORCHESTRATION COMPLETE")
     print("=" * 50)
-    print(f"Issue: #{results['issue_number']}")
-    print(f"Tasks: {results['tasks_completed']}/{results['tasks_total']}")
-    print(f"Review cycles: {results['review_cycles']}")
-    print(f"Files changed: {results['files_changed']}")
-    print()
-    if results["diff_stat"]:
-        print("Changes:")
-        print(results["diff_stat"])
+    print(f"Commit: {commit_hash}")
+    print(f"PR: {pr_url}")
     print("=" * 50)
-
-    if not dry_run:
-        # Post success to GitHub
-        post_orchestration_status(
-            state=state,
-            stage="Complete",
-            status="✅ COMPLETE",
-            details=f"Tasks: {results['tasks_completed']}/{results['tasks_total']}\n"
-            f"Review cycles: {results['review_cycles']}\n"
-            f"Files changed: {results['files_changed']}",
-            repo=repo,
-        )
 
     return EXIT_SUCCESS
 
@@ -2263,6 +2466,7 @@ def run_orchestration(
     repo: str | None = None,
     resume: bool = False,
     dry_run: bool = False,
+    auto_approve: bool = False,
 ) -> int:
     """Run the orchestration workflow for a phase.
 
@@ -2277,6 +2481,7 @@ def run_orchestration(
         repo: Optional repo in owner/repo format
         resume: If True, resume from existing state
         dry_run: If True, don't make changes
+        auto_approve: If True, skip commit signoff prompt
 
     Returns:
         Exit code (0 = success, 1 = blocked, 2 = error)
@@ -2291,6 +2496,9 @@ def run_orchestration(
     else:
         state = create_initial_state(issue_number)
         logging.info(f"Starting new orchestration for issue #{issue_number}")
+
+    # Set auto_approve flag from CLI (overrides persisted state)
+    state.auto_approve = auto_approve
 
     # Main workflow loop using state machine dispatch
     while True:
@@ -2425,6 +2633,7 @@ Examples:
   %(prog)s 52 --pause            Pause orchestration
   %(prog)s 52 --abort            Abort and cleanup
   %(prog)s 52 --dry-run          Preview without making changes
+  %(prog)s 52 --auto-approve     Skip commit signoff prompt
 """,
     )
     parser.add_argument("issue_number", type=int, help="GitHub issue number")
@@ -2434,6 +2643,11 @@ Examples:
     parser.add_argument("--pause", action="store_true", help="Pause orchestration")
     parser.add_argument("--abort", action="store_true", help="Abort orchestration")
     parser.add_argument("--dry-run", action="store_true", help="Preview only")
+    parser.add_argument(
+        "--auto-approve",
+        action="store_true",
+        help="Auto-approve commit signoff (for CI/automation)",
+    )
     parser.add_argument("--debug", action="store_true", help="Enable debug logging")
 
     args = parser.parse_args()
@@ -2456,6 +2670,7 @@ Examples:
         repo,
         resume=args.resume,
         dry_run=args.dry_run,
+        auto_approve=args.auto_approve,
     )
 
 
