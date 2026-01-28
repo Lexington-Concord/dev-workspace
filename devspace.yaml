@@ -89,6 +89,7 @@ dependencies:
 pipelines:
   deploy:
     run: |-
+      bash scripts/devspace-banner.sh STANDALONE meta-workspace "Deploying: all services"
       bash scripts/k3d-up.sh
       export KUBECONFIG="$(k3d kubeconfig write ${CLUSTER_NAME})"
       kubectl config use-context "k3d-${CLUSTER_NAME}"
@@ -108,6 +109,7 @@ pipelines:
       run_dependencies --all
   dev:
     run: |-
+      bash scripts/devspace-banner.sh STANDALONE meta-workspace "Dev mode: all services"
       bash scripts/k3d-up.sh
       export KUBECONFIG="$(k3d kubeconfig write ${CLUSTER_NAME})"
       kubectl config use-context "k3d-${CLUSTER_NAME}"
