@@ -1,6 +1,7 @@
-.devspace
 .claude/.archived/
 .claude/settings.local.json
+.debug
+.devspace
 .handoffs
 specs
 
