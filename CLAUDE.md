@@ -37,6 +37,85 @@ Claude infrastructure is split between two directories:
 
 ---
 
+# DevSpace Configuration Architecture
+
+## Dual-Mode Template Design
+
+Templates use **dependencies approach** for flexible deployment:
+
+**Root orchestration** (`/home/matthew/workspace/meta-work/devspace.yaml`):
+- Creates `meta-workspace` cluster
+- Deploys infrastructure (Postgres, Kratos, Oathkeeper, MCP servers)
+- Calls backend/frontend as dependencies via `run_dependencies --all`
+- Manages image builds and k3d imports
+- Configures dev mode (port forwarding, sync)
+
+**Template dual-mode operation**:
+- **Standalone mode** (`cd fastapi-template && devspace dev`):
+  - Creates own cluster (`fastapi-template` or `react-template`)
+  - Deploys own dependencies (e.g., Postgres for backend)
+  - Full development environment
+- **Dependency mode** (called from root via `run_dependencies`):
+  - Skips cluster creation (uses parent's cluster)
+  - Deploys app only (assumes infrastructure exists)
+  - Minimal setup for integration
+
+**Mode detection**: Conditional pipelines use `is_dependency` function:
+```yaml
+if is_dependency; then
+  create_deployments app      # Dependency: app only
+else
+  bash scripts/k3d-up.sh      # Standalone: full setup
+  create_deployments --all
+fi
+```
+
+## When to Use Each Mode
+
+| Mode | Command | Use Case |
+|------|---------|----------|
+| Root | `cd meta-work && devspace dev` | Full-stack development, integration testing |
+| Backend standalone | `cd fastapi-template && devspace dev` | Backend-only development, API testing |
+| Frontend standalone | `cd react-template && devspace dev` | Frontend-only development, UI testing |
+| Root deploy | `cd meta-work && devspace deploy` | Production-like deployment without dev mode |
+
+## Image Building Strategy
+
+- **Root builds images**: Backend and frontend images built at root level
+- **k3d import**: After build, images imported into cluster via hooks
+- **Templates reference**: Subdirectories use `${runtime.images.app.image}` (works in both modes)
+- **Standalone builds**: Templates can build own images when run independently
+
+## Common Commands
+
+```bash
+# Full stack (meta-workspace)
+cd /home/matthew/workspace/meta-work
+devspace dev                         # Full stack with logs
+devspace build                       # Build images only
+devspace deploy                      # Deploy without logs
+devspace purge                       # Remove all deployments
+
+# Backend standalone
+cd /home/matthew/workspace/meta-work/fastapi-template
+devspace dev                         # Backend + Postgres
+
+# Frontend standalone
+cd /home/matthew/workspace/meta-work/react-template
+devspace dev                         # Frontend only
+```
+
+## For Template Users
+
+When you generate a service from fastapi-template or react-template using Copier:
+- You get a standalone `devspace.yaml` in your service repo
+- That config creates its own cluster and deployments
+- Dual-mode logic allows both standalone and coordinated operation
+
+**This meta-workspace pattern is for template development, not production services.**
+
+---
+
 # Model Usage & Cost Optimization
 
 **Cost per 1M tokens:** Haiku $0.25/$1.25 | Sonnet $3/$15 | Opus $15/$75
