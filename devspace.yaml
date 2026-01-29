@@ -128,6 +128,56 @@ pipelines:
       create_deployments --all
       run_dependencies --all
       start_dev --all
+  e2e-tests:
+    run: |-
+      echo "================================================"
+      echo "Running Workspace E2E Tests"
+      echo "Full Stack: React + FastAPI + Postgres + Ory"
+      echo "================================================"
+
+      # Deploy full stack
+      bash scripts/k3d-up.sh
+      export KUBECONFIG="$(k3d kubeconfig write ${CLUSTER_NAME})"
+      kubectl config use-context "k3d-${CLUSTER_NAME}"
+      for _ in $(seq 1 30); do
+        if kubectl get namespaces >/dev/null 2>&1; then
+          break
+        fi
+        sleep 1
+      done
+      kubectl create namespace "${NAMESPACE}" 2>/dev/null || true
+      bash scripts/ensure-db-secret.sh
+      bash scripts/ensure-kratos-secret.sh
+      bash scripts/ensure-oathkeeper-jwt-keys.sh
+      create_deployments --all
+      run_dependencies --all
+
+      # Wait for all services to be ready
+      echo "Waiting for services to be ready..."
+      kubectl wait --for=condition=ready pod -l app=postgres --timeout=120s -n ${NAMESPACE}
+      kubectl wait --for=condition=ready pod -l app=backend --timeout=120s -n ${NAMESPACE}
+      kubectl wait --for=condition=ready pod -l app=frontend --timeout=120s -n ${NAMESPACE}
+      kubectl wait --for=condition=ready pod -l app=kratos --timeout=120s -n ${NAMESPACE}
+
+      # Port-forward services for E2E tests
+      kubectl port-forward -n ${NAMESPACE} svc/frontend 3000:80 &
+      FRONTEND_PF_PID=$!
+      kubectl port-forward -n ${NAMESPACE} svc/backend 8000:8000 &
+      BACKEND_PF_PID=$!
+      trap "kill $FRONTEND_PF_PID $BACKEND_PF_PID" EXIT
+
+      # Wait for services to respond
+      for _ in $(seq 1 30); do
+        if curl -s http://localhost:3000 > /dev/null && \
+           curl -s http://localhost:8000/health > /dev/null; then
+          break
+        fi
+        sleep 1
+      done
+
+      # Install dependencies and run E2E tests
+      npm install
+      npm run test:e2e
 
 dev:
   backend:

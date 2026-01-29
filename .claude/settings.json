@@ -59,6 +59,7 @@
       "Bash(git -C /home/matthew/workspace/meta-work/fastapi-template diff:*)",
       "Bash(git -C /home/matthew/workspace/meta-work/react-template diff:*)",
       "Bash(git -C /home/matthew/workspace/meta-work:*)",
+      "Bash(global-claude/scripts/validate_plan_format.py:*)",
       "Skill(domain-context)",
       "Skill(domain-context:*)",
       "Skill(review-quick)",
@@ -70,7 +71,8 @@
       "Skill(simplify)",
       "Skill(simplify:*)",
       "Skill(verify)",
-      "Skill(verify:*)"
+      "Skill(verify:*)",
+      "Bash(FRONTEND_URL=http://localhost:5173 npm run test:e2e:*)"
     ],
     "deny": [
       "Edit(../**/alembic/versions/*.py)",

@@ -342,7 +342,7 @@ def _build_handoff_content(data: HandoffData) -> str:
     return content
 
 
-def _write_handoff_file(handoff_path: Path, content: str, plan_dir: Path) -> dict:
+def _write_handoff_file(handoff_path: Path, content: str) -> dict:
     """Write handoff file. Returns result dict."""
     try:
         logging.info(f"Creating handoffs directory: {handoff_path.parent}")
@@ -353,7 +353,7 @@ def _write_handoff_file(handoff_path: Path, content: str, plan_dir: Path) -> dic
             f.write(content)
 
         logging.info(f"✓ Successfully wrote handoff to {handoff_path}")
-        print(f"✓ Generated handoff document: {handoff_path.relative_to(plan_dir)}")
+        print(f"✓ Generated handoff document: {handoff_path}")
 
         return {"status": "success", "handoff_path": str(handoff_path), "handoff_content": content}
     except Exception as e:

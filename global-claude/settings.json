@@ -70,6 +70,7 @@
       "Bash(echo:*)",
       "Bash(/bin/cp:*)",
       "Bash(~/.claude/scripts/plan_lifecycle.py:*)",
+      "Bash(~/.claude/scripts/validate_plan_format.py:*)",
       "Bash(gh repo view:*)"
     ],
     "deny": [
