@@ -1,0 +1,12 @@
+{
+  "ollama": {
+    "endpoint": "https://ollama.home.britthew.us",
+    "model": "qwen2.5:32b",
+    "timeout": 120
+  },
+  "learning": {
+    "min_files": 1,
+    "min_violations": 2,
+    "skip_learning": false
+  }
+}
