@@ -1,0 +1,88 @@
+{
+  "name": "Python Development Patterns Knowledge Base",
+  "description": "Structured knowledge entries extracted from PYTHON-PATTERNS.md for coding assistance",
+  "source": "PYTHON-PATTERNS.md",
+  "schema_version": "1.0",
+  "categories": [
+    {
+      "name": "code-quality-principles",
+      "file": "code-quality-principles.json",
+      "entry_count": 17,
+      "description": "Core principles: KISS, DRY, suppression avoidance, stdlib preference"
+    },
+    {
+      "name": "python-pydantic-conventions",
+      "file": "python-pydantic-conventions.json",
+      "entry_count": 10,
+      "description": "Type annotations, Pydantic validators, enums, error handling patterns"
+    },
+    {
+      "name": "test-architecture-principles",
+      "file": "test-architecture-principles.json",
+      "entry_count": 9,
+      "description": "Fixture design, database testing, mocking patterns, test isolation"
+    },
+    {
+      "name": "async-optimization-patterns",
+      "file": "async-optimization-patterns.json",
+      "entry_count": 2,
+      "description": "N+1 async anti-patterns, asyncio.gather optimization"
+    },
+    {
+      "name": "security-validation-testing",
+      "file": "security-validation-testing.json",
+      "entry_count": 10,
+      "description": "Security test requirements: path traversal, character ranges, boundaries"
+    },
+    {
+      "name": "service-layer-principles",
+      "file": "service-layer-principles.json",
+      "entry_count": 5,
+      "description": "Business logic extraction, API vs service layer responsibilities"
+    },
+    {
+      "name": "test-coverage-requirements",
+      "file": "test-coverage-requirements.json",
+      "entry_count": 6,
+      "description": "Coverage thresholds: 90% API/Service, 95% Models"
+    },
+    {
+      "name": "database-async-patterns",
+      "file": "database-async-patterns.json",
+      "entry_count": 5,
+      "description": "Context manager patterns, session management, JSONB access"
+    },
+    {
+      "name": "verification-patterns",
+      "file": "verification-patterns.json",
+      "entry_count": 7,
+      "description": "Observability, pagination, database index analysis"
+    },
+    {
+      "name": "suppression-strategy",
+      "file": "suppression-strategy.json",
+      "entry_count": 2,
+      "description": "When suppressions are valid vs when to fix root cause"
+    },
+    {
+      "name": "shared-constants",
+      "file": "shared-constants.json",
+      "entry_count": 2,
+      "description": "Constant organization and location guidelines"
+    }
+  ],
+  "total_entries": 75,
+  "ruff_codes_covered": [
+    "ANN401",
+    "ARG002",
+    "BLE001",
+    "EM101",
+    "PLR2004",
+    "S105",
+    "S108",
+    "SIM117",
+    "SLF001",
+    "TRY003",
+    "UP037"
+  ]
+}

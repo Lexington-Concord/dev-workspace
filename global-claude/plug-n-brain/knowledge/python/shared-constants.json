@@ -1,0 +1,48 @@
+{
+  "category": "shared-constants",
+  "source": "PYTHON-PATTERNS.md",
+  "entries": [
+    {
+      "id": "python/shared-constants/location-for-multi-layer",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["constant", "config", "shared", "import"],
+        "contexts": ["when defining constants used across layers"]
+      },
+      "content": {
+        "rule": "Constants that multiple layers need should be in models/constants.py or domain-specific constants module",
+        "reasoning": "Centralized constants prevent duplication and make updates consistent.",
+        "wrong_example": "",
+        "correct_example": "# app/models/constants.py\nfrom cloud_provider.storage import BlobPermissions\n\nREAD_ONLY_PERMS = BlobPermissions(read=True)\nUPLOAD_PERMS = BlobPermissions(create=True, write=True)\nSAS_URL_EXPIRY_MINUTES = 60\nCACHE_TTL_SECONDS = 3600\n\n# Both service and other layers import from here\nfrom app.models.constants import READ_ONLY_PERMS, SAS_URL_EXPIRY_MINUTES"
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/shared-constants/location-guidelines",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["constant", "config", "location"],
+        "contexts": ["when organizing constants"]
+      },
+      "content": {
+        "rule": "Constant location guidelines: Configuration constants -> models/constants.py, Business constants -> Service layer, HTTP constants -> API layer (status codes, headers)",
+        "reasoning": "Proper organization makes constants discoverable and prevents circular imports.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 6,
+        "enforcement": "suggestion",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    }
+  ]
+}

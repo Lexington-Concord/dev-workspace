@@ -1,0 +1,20 @@
+{
+  "rule": "Always include `-> None` on functions that return nothing",
+  "metadata": {
+    "priority": 7,
+    "ruff_code": "ANN201",
+    "category": "type-safety",
+    "created": "2024-01-15"
+  },
+  "triggers": {
+    "keywords": ["None", "return type", "void", "type annotation", "ANN201"],
+    "file_patterns": ["*.py"],
+    "contexts": ["function definition", "method definition"]
+  },
+  "content": {
+    "why": "Explicit `-> None` makes it clear the function has no meaningful return value and enables better type checking.",
+    "example_bad": "def setup():\n    configure_logging()",
+    "example_good": "def setup() -> None:\n    configure_logging()",
+    "exceptions": "None"
+  }
+}

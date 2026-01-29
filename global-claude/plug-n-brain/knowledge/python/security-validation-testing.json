@@ -1,0 +1,216 @@
+{
+  "category": "security-validation-testing",
+  "source": "PYTHON-PATTERNS.md",
+  "entries": [
+    {
+      "id": "python/security-validation-testing/minimum-20-test-cases",
+      "triggers": {
+        "file_patterns": ["test_*.py", "*_test.py"],
+        "keywords": ["security", "validation", "test", "path", "input"],
+        "contexts": ["when testing security-sensitive input validation"]
+      },
+      "content": {
+        "rule": "Security-critical fields (filenames, paths, user inputs) require minimum 20+ test cases",
+        "reasoning": "Security validation must be thorough. Incomplete testing leaves vulnerabilities.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 9,
+        "enforcement": "strict",
+        "confidence": 0.95,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/security-validation-testing/path-traversal-tests",
+      "triggers": {
+        "file_patterns": ["test_*.py", "*_test.py"],
+        "keywords": ["path", "traversal", "security", "test"],
+        "contexts": ["when testing path validation"]
+      },
+      "content": {
+        "rule": "Security testing: Path Traversal requires 5+ test cases covering: forward slash, backslash, parent directory (..), relative paths (./), absolute paths",
+        "reasoning": "Path traversal attacks are common security vulnerabilities. Test all vectors.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 9,
+        "enforcement": "strict",
+        "confidence": 0.95,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/security-validation-testing/test-case-forward-slash",
+      "triggers": {
+        "file_patterns": ["test_*.py"],
+        "keywords": ["path", "slash", "security", "test"],
+        "contexts": ["when testing path traversal"]
+      },
+      "content": {
+        "rule": "Security test case: Forward slash /",
+        "reasoning": "Forward slashes enable path traversal on Unix systems",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 8,
+        "enforcement": "recommended",
+        "confidence": 0.9,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/security-validation-testing/test-case-backslash",
+      "triggers": {
+        "file_patterns": ["test_*.py"],
+        "keywords": ["path", "backslash", "security", "test"],
+        "contexts": ["when testing path traversal"]
+      },
+      "content": {
+        "rule": "Security test case: Backslash \\\\",
+        "reasoning": "Backslashes enable path traversal on Windows systems",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 8,
+        "enforcement": "recommended",
+        "confidence": 0.9,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/security-validation-testing/test-case-parent-directory",
+      "triggers": {
+        "file_patterns": ["test_*.py"],
+        "keywords": ["path", "parent", "directory", "security", "test"],
+        "contexts": ["when testing path traversal"]
+      },
+      "content": {
+        "rule": "Security test case: Parent directory reference (..) should be rejected (prevents path traversal)",
+        "reasoning": ".. allows escaping intended directories",
+        "wrong_example": "",
+        "correct_example": "def test_reject_parent_directory_reference(self):\n    \"\"\"Parent directory reference (..) should be rejected (prevents path traversal).\"\"\"\n    with pytest.raises(ValidationError, match=\"parent directory\"):\n        validate_filename(\"../../etc/passwd\")"
+      },
+      "metadata": {
+        "priority": 8,
+        "enforcement": "recommended",
+        "confidence": 0.9,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/security-validation-testing/hidden-files-tests",
+      "triggers": {
+        "file_patterns": ["test_*.py"],
+        "keywords": ["hidden", "file", "dot", "security", "test"],
+        "contexts": ["when testing filename validation"]
+      },
+      "content": {
+        "rule": "Security testing: Hidden Files requires 2+ test cases covering: dot prefix (.hidden), multiple leading dots",
+        "reasoning": "Hidden files can be used to hide malicious content",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 8,
+        "enforcement": "recommended",
+        "confidence": 0.9,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/security-validation-testing/character-range-tests",
+      "triggers": {
+        "file_patterns": ["test_*.py"],
+        "keywords": ["character", "range", "security", "test", "ascii"],
+        "contexts": ["when testing input validation"]
+      },
+      "content": {
+        "rule": "Security testing: Character Ranges requires 5+ test cases covering: non-ASCII, control characters (null byte), below printable (< chr 32), space (chr 32), above printable (>= chr 127)",
+        "reasoning": "Special characters can be used for injection attacks or to bypass filters",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 8,
+        "enforcement": "recommended",
+        "confidence": 0.9,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/security-validation-testing/boundary-condition-tests",
+      "triggers": {
+        "file_patterns": ["test_*.py"],
+        "keywords": ["boundary", "limit", "length", "security", "test"],
+        "contexts": ["when testing input validation"]
+      },
+      "content": {
+        "rule": "Security testing: Boundary Conditions requires 4+ test cases covering: empty string, whitespace-only, max length, over max length",
+        "reasoning": "Boundary conditions often reveal edge case vulnerabilities",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 8,
+        "enforcement": "recommended",
+        "confidence": 0.9,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/security-validation-testing/valid-case-tests",
+      "triggers": {
+        "file_patterns": ["test_*.py"],
+        "keywords": ["valid", "test", "positive"],
+        "contexts": ["when testing input validation"]
+      },
+      "content": {
+        "rule": "Security testing: Valid Cases requires 4+ test cases covering: simple alphanumeric, spaces, dashes and underscores, special chars (parens, brackets)",
+        "reasoning": "Ensure valid inputs are accepted while invalid ones are rejected",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/security-validation-testing/document-threats-in-docstrings",
+      "triggers": {
+        "file_patterns": ["test_*.py"],
+        "keywords": ["security", "docstring", "test"],
+        "contexts": ["when writing security tests"]
+      },
+      "content": {
+        "rule": "Document security threats in test docstrings",
+        "reasoning": "Clear documentation helps reviewers understand the security purpose of each test",
+        "wrong_example": "",
+        "correct_example": "def test_reject_parent_directory_reference(self):\n    \"\"\"Parent directory reference (..) should be rejected (prevents path traversal).\"\"\"\n    with pytest.raises(ValidationError, match=\"parent directory\"):\n        validate_filename(\"../../etc/passwd\")"
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    }
+  ]
+}

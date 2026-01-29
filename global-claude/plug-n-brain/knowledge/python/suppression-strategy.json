@@ -1,0 +1,48 @@
+{
+  "category": "suppression-strategy",
+  "source": "PYTHON-PATTERNS.md",
+  "entries": [
+    {
+      "id": "python/suppression-strategy/default-fix-never-suppress",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["noqa", "suppress", "ignore", "lint", "type"],
+        "contexts": ["when encountering linter warnings"]
+      },
+      "content": {
+        "rule": "Default: Fix Root Cause, Never Suppress. Suppressions hide problems.",
+        "reasoning": "When you encounter a linter/type checker warning: 1) Understand what the tool is warning about, 2) Fix the code to eliminate the warning, 3) Last Resort: If truly impossible to fix, add suppression with justification.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 9,
+        "enforcement": "strict",
+        "confidence": 0.95,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/suppression-strategy/valid-suppression-conditions",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["noqa", "suppress", "ignore"],
+        "contexts": ["when considering suppression"]
+      },
+      "content": {
+        "rule": "Only add suppressions when ALL conditions are met: intentional design decision (not workaround), clear justification comment, tests verify the behavior, no way to fix root cause",
+        "reasoning": "Suppressions should be rare and well-documented exceptions, not shortcuts.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 8,
+        "enforcement": "strict",
+        "confidence": 0.9,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,111 @@
+{
+  "category": "service-layer-principles",
+  "source": "PYTHON-PATTERNS.md",
+  "entries": [
+    {
+      "id": "python/service-layer-principles/extract-helper-2-endpoints",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["service", "endpoint", "helper", "extract"],
+        "contexts": ["when writing API endpoints"]
+      },
+      "content": {
+        "rule": "Helper method appears in 2+ endpoints -> Extract immediately",
+        "reasoning": "Code duplication in endpoints leads to inconsistency and maintenance burden.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 8,
+        "enforcement": "strict",
+        "confidence": 0.9,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/service-layer-principles/extract-3-responsibilities",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["service", "endpoint", "responsibility"],
+        "contexts": ["when writing API endpoints"]
+      },
+      "content": {
+        "rule": "Endpoint has 3+ distinct responsibilities -> Extract to service",
+        "reasoning": "Large endpoints are hard to test and maintain. Service layer separation improves testability.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/service-layer-principles/separate-business-from-http",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["service", "api", "endpoint", "http", "layer"],
+        "contexts": ["when organizing code"]
+      },
+      "content": {
+        "rule": "Business logic mixes with HTTP concerns -> Extract to service layer",
+        "reasoning": "Separation enables independent testing and reuse across endpoints, background tasks, and CLI.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/service-layer-principles/what-belongs-in-service",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["service", "layer", "business", "logic"],
+        "contexts": ["when deciding where to put code"]
+      },
+      "content": {
+        "rule": "Service Layer contains: iteration loops, conditional branching for business rules, data transformation, calculations, workflow orchestration, security checks",
+        "reasoning": "Service layer is for business logic that can be tested independently of web framework.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/service-layer-principles/what-belongs-in-api",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["api", "endpoint", "router", "controller"],
+        "contexts": ["when deciding where to put code"]
+      },
+      "content": {
+        "rule": "API Layer contains: query parameter extraction, exception -> HTTP status translation, request/response serialization, routing and endpoint registration",
+        "reasoning": "Keep API layer thin - it's just the HTTP interface to the service layer.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    }
+  ]
+}

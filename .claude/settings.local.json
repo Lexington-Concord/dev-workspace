@@ -4,11 +4,24 @@
       "Bash(.claude/hooks/**/*)",
       "Bash(~/.claude/scripts/session_complete.py:*)",
       "Bash(~/.claude/skills/debug-end.sh)",
-      "Bash(ls:*)"
+      "Bash(ls:*)",
+      "Bash(~/.claude/plug-n-brain/**/*)"
     ],
     "ask": []
   },
   "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.claude/plug-n-brain/hooks/pre-edit-inject.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Edit|Write",

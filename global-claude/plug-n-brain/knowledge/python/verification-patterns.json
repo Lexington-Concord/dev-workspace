@@ -1,0 +1,153 @@
+{
+  "category": "verification-patterns",
+  "source": "PYTHON-PATTERNS.md",
+  "entries": [
+    {
+      "id": "python/verification-patterns/observability-check-existing",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["observability", "metrics", "telemetry", "opentelemetry"],
+        "contexts": ["when adding observability"]
+      },
+      "content": {
+        "rule": "Check existing instrumentation before recommending new observability: OpenTelemetry auto-instruments Redis, PostgreSQL, HTTP clients, message queues",
+        "reasoning": "Adding redundant instrumentation wastes resources and complicates debugging.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/verification-patterns/custom-metrics-when",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["metrics", "custom", "observability"],
+        "contexts": ["when adding metrics"]
+      },
+      "content": {
+        "rule": "Only add custom metrics for: business-specific measurements, metrics not covered by existing instrumentation, application-level KPIs",
+        "reasoning": "Infrastructure metrics are already handled by auto-instrumentation.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 6,
+        "enforcement": "suggestion",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/verification-patterns/cloud-sdk-pagination-bounded",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["pagination", "cloud", "sdk", "page", "async"],
+        "contexts": ["when fetching paginated data"]
+      },
+      "content": {
+        "rule": "Cloud SDK pagination: server-side filtering still loads ALL matching items via async iteration. Use by_page() for true pagination.",
+        "reasoning": "Unbounded iteration can cause memory issues with large result sets.",
+        "wrong_example": "items = [item async for item in client.list_items(filter=prefix)]\n# Filters at service, but still yields ALL matching items",
+        "correct_example": "pages = client.list_items(filter=prefix).by_page(page_size=100)\npage = await pages.__anext__()\nitems = [item async for item in page]  # Only loads 100 items\nnext_token = pages.continuation_token"
+      },
+      "metadata": {
+        "priority": 8,
+        "enforcement": "strict",
+        "confidence": 0.9,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/verification-patterns/continuation-token-o1",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["pagination", "cursor", "token", "page"],
+        "contexts": ["when implementing pagination"]
+      },
+      "content": {
+        "rule": "CRITICAL: Expose continuation tokens to clients for O(1) pagination, not page numbers which cause O(n) performance",
+        "reasoning": "Page number pagination requires fetching and discarding all previous pages.",
+        "wrong_example": "async def list_resources(self, page: int):\n    token = None\n    for _ in range(page - 1):  # Fetches and discards all previous pages!\n        _, token = await service.list_page(token)\n    results, _ = await service.list_page(token)\n    return results",
+        "correct_example": "async def list_resources(self, continuation_token: str | None):\n    results, next_token = await service.list_page(continuation_token)\n    return {\n        \"items\": results,\n        \"next_cursor\": next_token  # Client stores and returns this\n    }"
+      },
+      "metadata": {
+        "priority": 9,
+        "enforcement": "strict",
+        "confidence": 0.95,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/verification-patterns/database-index-verify-first",
+      "triggers": {
+        "file_patterns": ["*.py", "*.sql"],
+        "keywords": ["index", "database", "query", "performance"],
+        "contexts": ["when recommending database indexes"]
+      },
+      "content": {
+        "rule": "Don't recommend indexes speculatively. Verify query patterns first: grep for patterns, check existing indexes, understand PostgreSQL prefix rules.",
+        "reasoning": "Indexes have maintenance costs. Only add when queries exist, aren't covered, table is large, and profiling shows slowness.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 8,
+        "enforcement": "strict",
+        "confidence": 0.9,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/verification-patterns/postgres-index-prefix-rules",
+      "triggers": {
+        "file_patterns": ["*.py", "*.sql"],
+        "keywords": ["index", "postgresql", "composite", "prefix"],
+        "contexts": ["when designing database indexes"]
+      },
+      "content": {
+        "rule": "PostgreSQL index prefix rules: Index (a, b, c) covers WHERE a, WHERE a AND b, WHERE a AND b AND c. Does NOT cover WHERE b, WHERE c, WHERE b AND c.",
+        "reasoning": "Understanding prefix rules prevents creating redundant indexes.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/verification-patterns/when-to-add-index",
+      "triggers": {
+        "file_patterns": ["*.py", "*.sql"],
+        "keywords": ["index", "performance", "query"],
+        "contexts": ["when optimizing queries"]
+      },
+      "content": {
+        "rule": "Only recommend new index if: query pattern exists in code (not hypothetical), existing indexes don't cover it, table has >10k rows, profiling shows query is slow (use EXPLAIN ANALYZE)",
+        "reasoning": "Indexes add write overhead and storage costs. Verify need before adding.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    }
+  ]
+}

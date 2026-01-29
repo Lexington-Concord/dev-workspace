@@ -1,0 +1,20 @@
+{
+  "rule": "Store error messages in variables before raising exceptions",
+  "metadata": {
+    "priority": 8,
+    "ruff_code": "EM101",
+    "category": "code-quality",
+    "created": "2024-01-15"
+  },
+  "triggers": {
+    "keywords": ["error", "exception", "raise", "EM101", "error message"],
+    "file_patterns": ["*.py"],
+    "contexts": ["exception handling", "error handling", "raise statement"]
+  },
+  "content": {
+    "why": "Ruff rule EM101 requires error messages to be stored in variables to improve traceability and allow reuse.",
+    "example_bad": "raise ValueError(\"Invalid input provided\")",
+    "example_good": "error_msg = \"Invalid input provided\"\nraise ValueError(error_msg)",
+    "exceptions": "Very short error messages in simple scripts may be acceptable."
+  }
+}

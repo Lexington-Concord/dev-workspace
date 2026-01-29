@@ -1,0 +1,195 @@
+{
+  "category": "test-architecture-principles",
+  "source": "PYTHON-PATTERNS.md",
+  "entries": [
+    {
+      "id": "python/test-architecture-principles/global-fixtures-minimal",
+      "triggers": {
+        "file_patterns": ["conftest.py", "test_*.py"],
+        "keywords": ["fixture", "pytest", "test", "setup"],
+        "contexts": ["when writing tests", "when creating fixtures"]
+      },
+      "content": {
+        "rule": "Global fixtures should be minimal and self-contained. Never add features to global fixtures if only needed by a subset of tests.",
+        "reasoning": "Adding setup to global fixtures breaks unrelated tests. Use domain-specific fixtures that extend base fixtures.",
+        "wrong_example": "",
+        "correct_example": "# Global fixture - minimal setup\n@pytest.fixture\nasync def api_client(async_session):\n    # Only essential setup\n    async_session.add(Organization(id=ORG_ID))\n    async_session.add(User(id=USER_ID))\n    await async_session.commit()\n    yield TestClient(app)"
+      },
+      "metadata": {
+        "priority": 8,
+        "enforcement": "strict",
+        "confidence": 0.9,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/test-architecture-principles/never-mock-database",
+      "triggers": {
+        "file_patterns": ["test_*.py", "*_test.py"],
+        "keywords": ["mock", "database", "db", "patch", "test"],
+        "contexts": ["when writing tests", "when mocking dependencies"]
+      },
+      "content": {
+        "rule": "NEVER mock database calls. Put data in the database.",
+        "reasoning": "Database mocks hide integration bugs. Foreign key constraints, triggers, and database features don't run with mocks. Only mock external services (cloud SDKs, message queues, HTTP clients).",
+        "wrong_example": "@pytest.fixture\ndef api_client(mocker):\n    mocker.patch(\"app.db.get_resource\", return_value=mock_resource)\n    yield TestClient(app)",
+        "correct_example": "@pytest.fixture\nasync def api_client(async_session):\n    # Create real database records\n    resource = Resource(id=RESOURCE_ID, org_id=ORG_ID)\n    async_session.add(resource)\n    await async_session.commit()\n    yield TestClient(app)"
+      },
+      "metadata": {
+        "priority": 9,
+        "enforcement": "strict",
+        "confidence": 0.95,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/test-architecture-principles/fixture-override-pattern",
+      "triggers": {
+        "file_patterns": ["test_*.py", "*_test.py", "conftest.py"],
+        "keywords": ["fixture", "override", "test", "pytest"],
+        "contexts": ["when writing tests", "when fixtures need customization"]
+      },
+      "content": {
+        "rule": "Test files can override inherited fixtures to compose the setup they need",
+        "reasoning": "Fixture override pattern allows test-specific setup without polluting global fixtures.",
+        "wrong_example": "",
+        "correct_example": "@pytest.fixture\ndef api_client(api_client_with_resources):\n    \"\"\"All tests in this file need resource setup.\"\"\"\n    return api_client_with_resources"
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/test-architecture-principles/only-mock-public-apis",
+      "triggers": {
+        "file_patterns": ["test_*.py", "*_test.py"],
+        "keywords": ["mock", "patch", "private", "public", "test"],
+        "contexts": ["when mocking in tests"]
+      },
+      "content": {
+        "rule": "Tests should ONLY mock/reference public APIs, not private methods (prefix _)",
+        "reasoning": "Private methods are implementation details. Tests coupling to private methods break when refactoring internals.",
+        "wrong_example": "mocker.patch(\"app.services.MyService._internal_helper\")",
+        "correct_example": "mocker.patch(\"app.services.MyService.public_method\")"
+      },
+      "metadata": {
+        "priority": 8,
+        "enforcement": "strict",
+        "confidence": 0.9,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/test-architecture-principles/run-full-test-suite",
+      "triggers": {
+        "file_patterns": ["test_*.py", "*_test.py"],
+        "keywords": ["test", "pytest", "coverage"],
+        "contexts": ["when finishing implementation"]
+      },
+      "content": {
+        "rule": "ALWAYS run full test suite, not just changed files",
+        "reasoning": "Fixture changes affect tests across entire project. Shared utilities, base classes, models impact many test files. Database schema changes affect unrelated test modules.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 9,
+        "enforcement": "strict",
+        "confidence": 0.9,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/test-architecture-principles/mock-with-patch-object",
+      "triggers": {
+        "file_patterns": ["test_*.py", "*_test.py"],
+        "keywords": ["mock", "patch", "mocker", "test"],
+        "contexts": ["when mocking instance methods"]
+      },
+      "content": {
+        "rule": "Use mocker.patch.object() for mocking instance methods, not direct assignment",
+        "reasoning": "pytest-mock's patch.object() properly handles mock assignment while respecting the type system. Direct assignment requires type: ignore suppression.",
+        "wrong_example": "obj._method = mock_func  # type: ignore[method-assign]",
+        "correct_example": "mocker.patch.object(obj, \"_method\", mock_func)"
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/test-architecture-principles/underscore-unused-params",
+      "triggers": {
+        "file_patterns": ["test_*.py", "*_test.py", "*.py"],
+        "keywords": ["parameter", "unused", "noqa", "arg"],
+        "contexts": ["when test helpers have unused parameters"]
+      },
+      "content": {
+        "rule": "Prefix unused parameters with underscore instead of using noqa: ARG002",
+        "reasoning": "Underscore prefix is the Python convention for intentionally unused parameters.",
+        "wrong_example": "def helper(param: str) -> None:  # noqa: ARG002",
+        "correct_example": "def helper(_param: str) -> None:  # Underscore prefix signals intentionally unused"
+      },
+      "metadata": {
+        "priority": 6,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": ["ARG002"]
+      }
+    },
+    {
+      "id": "python/test-architecture-principles/never-mock-exception-handlers",
+      "triggers": {
+        "file_patterns": ["test_*.py", "*_test.py"],
+        "keywords": ["exception", "mock", "patch", "handler", "test"],
+        "contexts": ["when testing exception handlers"]
+      },
+      "content": {
+        "rule": "NEVER mock inside exception handlers. Mock the SOURCE of the exception, test the handler.",
+        "reasoning": "Mocking inside handlers doesn't test the actual handler logic. Put real data in database/cache and mock only external services.",
+        "wrong_example": "mocker.patch.object(client, \"fetch\", side_effect=Error())\nmocker.patch.object(cache, \"get_stale\", return_value=data)  # Don't mock this!",
+        "correct_example": "async def test_fallback(async_session):\n    # Put real data in database/cache\n    async_session.add(CachedData(key=\"test\", value=\"cached\"))\n    await async_session.commit()\n\n    # Mock only external service that fails\n    with patch.object(client, \"fetch\", side_effect=Error()):\n        result = await service.operation()  # Handler runs for real\n    assert result == \"cached\"  # Verify fallback worked"
+      },
+      "metadata": {
+        "priority": 9,
+        "enforcement": "strict",
+        "confidence": 0.95,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/test-architecture-principles/bare-exception-valid-cases",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["exception", "except", "bare", "catch"],
+        "contexts": ["when handling errors"]
+      },
+      "content": {
+        "rule": "Bare Exception catches are only acceptable for non-critical operations that must not interrupt critical paths",
+        "reasoning": "Valid use cases: best-effort checkpoint saves, telemetry collection, background cleanup. Invalid: core business logic, data validation, database operations.",
+        "wrong_example": "",
+        "correct_example": "try:\n    await self._save_checkpoint(...)  # Best-effort, non-critical\nexcept Exception:  # noqa: BLE001 - Checkpoint saves are non-critical, operation must continue\n    LOGGER.warning(\"Failed to save checkpoint\", exc_info=True)"
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": ["BLE001"]
+      }
+    }
+  ]
+}

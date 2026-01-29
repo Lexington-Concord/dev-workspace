@@ -1,0 +1,48 @@
+{
+  "category": "async-optimization-patterns",
+  "source": "PYTHON-PATTERNS.md",
+  "entries": [
+    {
+      "id": "python/async-optimization-patterns/n-plus-1-async",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["async", "await", "loop", "gather", "asyncio"],
+        "contexts": ["when writing async code", "when iterating with await"]
+      },
+      "content": {
+        "rule": "Avoid N+1 async patterns: serial async calls in a loop. Use asyncio.gather for parallel execution.",
+        "reasoning": "Serial async calls wait for each operation before starting the next. Parallel execution with gather is much faster for independent operations.",
+        "wrong_example": "# BAD: N+1 async calls\nresults = []\nfor item in items:\n    result = await async_operation(item)  # Each call waits for previous\n    results.append(result)",
+        "correct_example": "# GOOD: All calls run concurrently\ntasks = [async_operation(item) for item in items]\nresults = await asyncio.gather(*tasks)"
+      },
+      "metadata": {
+        "priority": 8,
+        "enforcement": "strict",
+        "confidence": 0.9,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/async-optimization-patterns/when-to-parallelize",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["async", "gather", "parallel", "concurrent"],
+        "contexts": ["when optimizing async code"]
+      },
+      "content": {
+        "rule": "Parallelize when: operations are independent, order doesn't matter, external I/O bound. Don't parallelize CPU-intensive work (use thread/process pools).",
+        "reasoning": "asyncio.gather is designed for I/O-bound operations. CPU-bound work blocks the event loop.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    }
+  ]
+}

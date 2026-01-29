@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/meta-work/plug-n-brain/schema.json",
+  "title": "Plug-n-Brain Knowledge Entry",
+  "description": "Schema for knowledge entries that provide context-aware coding rules and patterns",
+  "type": "object",
+  "required": ["id", "triggers", "content", "metadata"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Unique identifier using path-like structure",
+      "pattern": "^[a-z0-9-]+(/[a-z0-9-]+)*$",
+      "examples": [
+        "python/type-annotations/use-object-not-any",
+        "python/error-handling/extract-message-variables",
+        "fastapi/validators/use-field-validator"
+      ]
+    },
+    "triggers": {
+      "type": "object",
+      "description": "Conditions that activate this knowledge entry",
+      "required": ["file_patterns", "keywords", "contexts"],
+      "properties": {
+        "file_patterns": {
+          "type": "array",
+          "description": "Glob patterns for files where this rule applies",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "examples": [
+            ["*.py"],
+            ["**/*.py"],
+            ["**/models/*.py", "**/schemas/*.py"]
+          ]
+        },
+        "keywords": {
+          "type": "array",
+          "description": "Terms in code or conversation that trigger this rule",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "examples": [
+            ["Any", "type annotation", "typing"],
+            ["raise", "exception", "error message"]
+          ]
+        },
+        "contexts": {
+          "type": "array",
+          "description": "Situational contexts where this rule is relevant",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "examples": [
+            ["writing validators", "defining models"],
+            ["error handling", "raising exceptions"]
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "content": {
+      "type": "object",
+      "description": "The actual knowledge content",
+      "required": ["rule", "reasoning"],
+      "properties": {
+        "rule": {
+          "type": "string",
+          "description": "The rule or pattern to follow",
+          "minLength": 10,
+          "examples": [
+            "Use `object` instead of `Any` for truly unknown types",
+            "Extract error messages into variables before raising exceptions"
+          ]
+        },
+        "reasoning": {
+          "type": "string",
+          "description": "Explanation of why this rule matters",
+          "minLength": 10,
+          "examples": [
+            "Using `Any` disables type checking entirely. `object` is the proper base type that maintains type safety while accepting any value.",
+            "Ruff rule EM101 requires error messages to be extracted to prevent string concatenation in raise statements."
+          ]
+        },
+        "wrong_example": {
+          "type": "string",
+          "description": "Code example that violates this rule",
+          "examples": [
+            "def process(data: Any) -> Any:\n    return data",
+            "raise ValueError(\"User not found: \" + user_id)"
+          ]
+        },
+        "correct_example": {
+          "type": "string",
+          "description": "Code example that follows this rule",
+          "examples": [
+            "def process(data: object) -> object:\n    return data",
+            "msg = f\"User not found: {user_id}\"\nraise ValueError(msg)"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Metadata about the knowledge entry",
+      "required": ["priority", "enforcement", "confidence", "source"],
+      "properties": {
+        "priority": {
+          "type": "integer",
+          "description": "Importance level (1-10, higher = more important)",
+          "minimum": 1,
+          "maximum": 10,
+          "examples": [8, 5, 3]
+        },
+        "enforcement": {
+          "type": "string",
+          "description": "How strictly this rule should be enforced",
+          "enum": ["strict", "recommended", "suggestion"]
+        },
+        "confidence": {
+          "type": "number",
+          "description": "Confidence in this rule (0-1)",
+          "minimum": 0,
+          "maximum": 1,
+          "examples": [0.95, 0.8, 0.6]
+        },
+        "source": {
+          "type": "string",
+          "description": "Origin of this rule",
+          "minLength": 1,
+          "examples": [
+            "PYTHON-PATTERNS.md",
+            "ruff documentation",
+            "team convention"
+          ]
+        },
+        "ruff_codes": {
+          "type": "array",
+          "description": "Related ruff rule codes",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z]+[0-9]+$"
+          },
+          "examples": [
+            ["ANN401"],
+            ["EM101", "EM102", "EM103"]
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

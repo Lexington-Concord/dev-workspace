@@ -1,0 +1,363 @@
+{
+  "category": "code-quality-principles",
+  "source": "PYTHON-PATTERNS.md",
+  "entries": [
+    {
+      "id": "python/code-quality-principles/never-use-noqa-or-type-ignore-suppressions",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["noqa", "type", "ignore", "suppress", "lint", "mypy"],
+        "contexts": ["when encountering linter warnings", "when fixing type errors"]
+      },
+      "content": {
+        "rule": "Always fix the root cause of linter/type warnings. Suppressions hide problems.",
+        "reasoning": "Suppressions mask underlying issues and accumulate technical debt. The only exception is security test fixtures with intentional violations that need justification.",
+        "wrong_example": "statement = select(Model).where(Model.id == record_id)  # type: ignore[arg-type]",
+        "correct_example": "from sqlalchemy import cast as sa_cast\nfrom sqlalchemy.dialects.postgresql import UUID as PG_UUID\n\nstatement = select(Model).where(Model.id == sa_cast(record_id, PG_UUID))"
+      },
+      "metadata": {
+        "priority": 9,
+        "enforcement": "strict",
+        "confidence": 0.95,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": ["S108"]
+      }
+    },
+    {
+      "id": "python/code-quality-principles/uuid-type-confusion-sqlalchemy",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["uuid", "sqlalchemy", "type", "ignore", "postgresql"],
+        "contexts": ["when working with UUIDs in SQLAlchemy", "when comparing UUID types"]
+      },
+      "content": {
+        "rule": "Cast Python UUIDs to PostgreSQL UUID type instead of using type: ignore",
+        "reasoning": "SQLAlchemy type system requires explicit casting between Python UUID and PostgreSQL UUID",
+        "wrong_example": "statement = select(Model).where(Model.id == record_id)  # type: ignore[arg-type]",
+        "correct_example": "from sqlalchemy import cast as sa_cast\nfrom sqlalchemy.dialects.postgresql import UUID as PG_UUID\n\nstatement = select(Model).where(Model.id == sa_cast(record_id, PG_UUID))"
+      },
+      "metadata": {
+        "priority": 8,
+        "enforcement": "strict",
+        "confidence": 0.9,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/code-quality-principles/cloud-sdk-types",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["type", "ignore", "object", "cloud", "sdk", "annotation"],
+        "contexts": ["when using cloud SDK types", "when type hints are missing"]
+      },
+      "content": {
+        "rule": "Import and use proper cloud SDK types instead of object with type: ignore",
+        "reasoning": "Using proper types enables IDE autocomplete, type checking, and documentation",
+        "wrong_example": "def process(blob: object):  # type: ignore[attr-defined]\n    name = blob.name",
+        "correct_example": "from cloud_provider.storage import BlobProperties\n\ndef process(blob: BlobProperties):\n    name = blob.name"
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/code-quality-principles/never-create-custom-constants-for-stdlib",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["constant", "stdlib", "http", "status", "import"],
+        "contexts": ["when creating HTTP status constants", "when defining time constants"]
+      },
+      "content": {
+        "rule": "Always check stdlib and existing dependencies BEFORE creating custom constants",
+        "reasoning": "Stdlib provides HTTPStatus, timedelta, and other standard values. Avoid reinventing the wheel.",
+        "wrong_example": "HTTP_TOO_MANY_REQUESTS = 429\nCACHE_TTL_SECONDS = 86400",
+        "correct_example": "from http import HTTPStatus\nfrom datetime import timedelta\n\n# Use HTTPStatus.TOO_MANY_REQUESTS (value is 429)\n# Use timedelta(hours=24).total_seconds() for TTL"
+      },
+      "metadata": {
+        "priority": 9,
+        "enforcement": "strict",
+        "confidence": 0.9,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/code-quality-principles/check-stdlib-first",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["stdlib", "import", "module", "http", "datetime"],
+        "contexts": ["when considering creating a new constant"]
+      },
+      "content": {
+        "rule": "Check stdlib modules first: http.HTTPStatus, datetime.timedelta, os.*, signal.*",
+        "reasoning": "Standard library provides well-tested, documented implementations for common needs",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/code-quality-principles/check-dependencies-second",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["dependency", "import", "package"],
+        "contexts": ["when considering creating a new constant"]
+      },
+      "content": {
+        "rule": "Check project dependencies: verify what's already imported before adding new code",
+        "reasoning": "Existing dependencies may already provide the functionality you need",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/code-quality-principles/never-add-dependencies-without-justification",
+      "triggers": {
+        "file_patterns": ["*.py", "pyproject.toml", "requirements.txt"],
+        "keywords": ["dependency", "import", "package", "install"],
+        "contexts": ["when adding new dependencies", "when evaluating third-party packages"]
+      },
+      "content": {
+        "rule": "Before adding a new dependency, verify: 1) Can stdlib handle this? 2) Is functionality already in project dependencies? 3) Can existing dependency be used differently?",
+        "reasoning": "New dependencies add maintenance burden, security surface, and complexity. Prefer stdlib and existing solutions.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 9,
+        "enforcement": "strict",
+        "confidence": 0.9,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/code-quality-principles/kiss-principle",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["simple", "abstraction", "pattern"],
+        "contexts": ["when designing solutions", "when reviewing code complexity"]
+      },
+      "content": {
+        "rule": "Default to the simplest solution that works. Solve the immediate problem, not hypothetical future ones.",
+        "reasoning": "Complexity has costs: maintenance, understanding, bugs. Simple code is easier to debug and modify.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/code-quality-principles/red-flag-adding-configuration",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["configuration", "config", "setting"],
+        "contexts": ["when adding configuration options"]
+      },
+      "content": {
+        "rule": "Red flag: Adding configuration for things that rarely/never change",
+        "reasoning": "This is a common anti-pattern that leads to over-engineering or maintenance issues.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/code-quality-principles/red-flag-creating-abstractions-early",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["abstraction", "pattern", "interface"],
+        "contexts": ["when creating abstractions"]
+      },
+      "content": {
+        "rule": "Red flag: Creating abstractions before you have 3+ use cases",
+        "reasoning": "This is a common anti-pattern that leads to over-engineering or maintenance issues.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/code-quality-principles/red-flag-premature-optimization",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["optimization", "performance", "profile"],
+        "contexts": ["when optimizing code"]
+      },
+      "content": {
+        "rule": "Red flag: Premature optimization without profiling data",
+        "reasoning": "This is a common anti-pattern that leads to over-engineering or maintenance issues.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/code-quality-principles/red-flag-building-frameworks",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["framework", "library"],
+        "contexts": ["when designing solutions"]
+      },
+      "content": {
+        "rule": "Red flag: Building frameworks when libraries exist",
+        "reasoning": "This is a common anti-pattern that leads to over-engineering or maintenance issues.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/code-quality-principles/dry-3-occurrences-must-extract",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["duplicate", "extract", "refactor"],
+        "contexts": ["when reviewing duplicate code"]
+      },
+      "content": {
+        "rule": "DRY: 3 occurrences means you MUST extract (no exceptions)",
+        "reasoning": "Pattern extraction thresholds: 2 occurrences - consider if complex (>10 lines), 3 occurrences - MUST extract",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 9,
+        "enforcement": "strict",
+        "confidence": 0.9,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/code-quality-principles/prefer-builtins-libraries",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["stdlib", "library", "import", "package"],
+        "contexts": ["when implementing common functionality"]
+      },
+      "content": {
+        "rule": "Default to using existing solutions: stdlib functions, well-maintained libraries for common problems",
+        "reasoning": "Battle-tested code is more reliable than custom implementations. Don't suffer from NIH (Not Invented Here) syndrome.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/code-quality-principles/red-flag-custom-date-parsing",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["date", "datetime", "parse", "format"],
+        "contexts": ["when parsing dates"]
+      },
+      "content": {
+        "rule": "Red flag: Custom date parsing or formatting - use datetime, dateutil instead",
+        "reasoning": "Date/time handling is complex with many edge cases. Use proven libraries.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/code-quality-principles/red-flag-custom-uuid",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["uuid", "id", "generate"],
+        "contexts": ["when generating unique identifiers"]
+      },
+      "content": {
+        "rule": "Red flag: Custom UUID generation - use uuid module, not time-based concatenation",
+        "reasoning": "Custom ID generation often has collision or predictability issues.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/code-quality-principles/never-custom-crypto",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["crypto", "hash", "password", "encrypt", "security"],
+        "contexts": ["when implementing security features"]
+      },
+      "content": {
+        "rule": "NEVER custom cryptography - use bcrypt, cryptography, hashlib",
+        "reasoning": "Cryptography is extremely difficult to implement correctly. Always use proven libraries.",
+        "wrong_example": "",
+        "correct_example": ""
+      },
+      "metadata": {
+        "priority": 9,
+        "enforcement": "strict",
+        "confidence": 0.95,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,111 @@
+{
+  "category": "database-async-patterns",
+  "source": "PYTHON-PATTERNS.md",
+  "entries": [
+    {
+      "id": "python/database-async-patterns/async-context-manager-anti-pattern",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["async", "context", "manager", "session", "database"],
+        "contexts": ["when working with databases", "when creating services"]
+      },
+      "content": {
+        "rule": "DON'T return a service created within an async context manager - the session may be closed before the service operates on it",
+        "reasoning": "The service holds a reference to the session. If created outside the context where it's used, the session may be closed or committed before the service operates on it.",
+        "wrong_example": "async def _get_service(self) -> MyService:\n    async with db_session() as session:\n        return MyService(session, self._other_dep)\n    # session is closed here, but service still holds reference",
+        "correct_example": "async with db_session() as session:\n    service = MyService(session, self._other_dep)\n    await service.complete_operation(...)"
+      },
+      "metadata": {
+        "priority": 9,
+        "enforcement": "strict",
+        "confidence": 0.95,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/database-async-patterns/n-plus-1-session-pattern",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["session", "database", "loop", "async"],
+        "contexts": ["when working with databases"]
+      },
+      "content": {
+        "rule": "Avoid N+1 database session pattern - don't create a new session for every operation in a loop",
+        "reasoning": "Many sessions reduce connection pool efficiency, break transaction boundaries, and can cause inconsistent state.",
+        "wrong_example": "for item in items:\n    await self._process_with_new_session(item)",
+        "correct_example": "async with db_session() as session:\n    service = MyService(session)\n    for item in items:\n        await service.process(item)"
+      },
+      "metadata": {
+        "priority": 8,
+        "enforcement": "strict",
+        "confidence": 0.9,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/database-async-patterns/polling-throttle-constants",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["poll", "throttle", "constant", "update"],
+        "contexts": ["when implementing long-running operations"]
+      },
+      "content": {
+        "rule": "Explicitly define throttle constants for long-running operations",
+        "reasoning": "Prevents excessive database writes and makes throttling behavior clear.",
+        "wrong_example": "",
+        "correct_example": "POLLING_UPDATE_THROTTLE = 10  # Update every 10 polls (5 minutes at 30s interval)\n\nif poll_count % POLLING_UPDATE_THROTTLE == 0:\n    await self._save_checkpoint(...)\n    await service.update_progress(...)"
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    },
+    {
+      "id": "python/database-async-patterns/protected-attribute-encapsulation",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["private", "protected", "attribute", "noqa", "slf001"],
+        "contexts": ["when accessing protected attributes"]
+      },
+      "content": {
+        "rule": "DON'T use suppressions to hide protected attribute access - create a public method instead",
+        "reasoning": "Proper encapsulation with public methods eliminates suppressions, centralizes exception handling, and makes code reusable.",
+        "wrong_example": "await self._emitter._internal.emit(...)  # noqa: SLF001",
+        "correct_example": "# In EventEmitter class:\nasync def emit_event(self, event_name: str, data: str, namespace: str) -> None:\n    \"\"\"Public method for emitting events.\"\"\"\n    try:\n        await self._internal.emit(event_name, data, namespace=namespace)\n    except Exception:\n        LOGGER.debug(\"Failed to emit event\", exc_info=True)\n\n# Usage - no suppression needed:\nawait self._emitter.emit_event(\"event\", msg, namespace=f\"/{org_id}\")"
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": ["SLF001"]
+      }
+    },
+    {
+      "id": "python/database-async-patterns/jsonb-access-helper",
+      "triggers": {
+        "file_patterns": ["*.py"],
+        "keywords": ["json", "jsonb", "metadata", "dict"],
+        "contexts": ["when accessing JSONB fields"]
+      },
+      "content": {
+        "rule": "DON'T scatter JSONB access patterns throughout code - create helper methods",
+        "reasoning": "Helper methods provide single source of truth, handle edge cases consistently, and prevent bugs.",
+        "wrong_example": "existing = record.metadata.get(\"state\", {}) if record.metadata else {}\nparsed = StateModel(**existing) if existing else StateModel()",
+        "correct_example": "def _get_state(self, record: Record) -> StateModel:\n    \"\"\"Safely extract state from record, handling None cases.\"\"\"\n    if not record.metadata:\n        return StateModel()\n    state_dict = record.metadata.get(\"state\", {})\n    return StateModel(**state_dict) if state_dict else StateModel()\n\n# Usage:\ncurrent_state = self._get_state(record)"
+      },
+      "metadata": {
+        "priority": 7,
+        "enforcement": "recommended",
+        "confidence": 0.85,
+        "source": "PYTHON-PATTERNS.md",
+        "ruff_codes": []
+      }
+    }
+  ]
+}
