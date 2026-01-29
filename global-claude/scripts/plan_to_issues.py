@@ -14,7 +14,6 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import ClassVar
 
 import yaml
 
@@ -60,20 +59,6 @@ class Plan:
 class PlanParser:
     """Parser for plan files - extracts phases and tasks from markdown."""
 
-    # Keywords that indicate a line is likely a phase header
-    PHASE_KEYWORDS: ClassVar[list[str]] = [
-        "implementation",
-        "setup",
-        "testing",
-        "verification",
-        "integration",
-        "deployment",
-        "cleanup",
-        "backend",
-        "frontend",
-        "database",
-    ]
-
     def __init__(self, plan_path: Path) -> None:
         """Initialize parser with path to plan file."""
         self.plan_path = plan_path
@@ -116,8 +101,11 @@ class PlanParser:
         """Parse a numbered phase header like '## Phase N: Name'.
 
         Returns (phase_name, phase_number) or None if not a match.
+
+        STRICT MATCHING: Only ## Phase N: format (not ### or ####)
         """
-        phase_match = re.match(r"^#{2,4}\s+(?:Phase\s+)?(\d+)[\.:]\s*(.+)$", line, re.IGNORECASE)
+        # Strict: must be exactly ## (level 2), must include "Phase", must have number
+        phase_match = re.match(r"^##\s+Phase\s+(\d+)[\.:]\s*(.+)$", line, re.IGNORECASE)
         if not phase_match:
             return None
 
@@ -125,39 +113,34 @@ class PlanParser:
         phase_name = self._clean_phase_name(phase_match.group(2).strip())
         return phase_name, phase_number
 
-    def _parse_keyword_phase_header(self, line: str, current_phase_number: int) -> tuple[str, int] | None:
-        """Parse a keyword-based phase header like '## Implementation'.
-
-        Returns (phase_name, new_phase_number) or None if not a match.
-        """
-        alt_phase_match = re.match(r"^#{2,3}\s+(?!Phase\s+\d)([\w\s]+)(?:\s*[-:]\s*(.+))?$", line)
-        if not alt_phase_match:
-            return None
-
-        header = line.lower()
-        if not any(kw in header for kw in self.PHASE_KEYWORDS):
-            return None
-
-        phase_name = alt_phase_match.group(1).strip()
-        if alt_phase_match.group(2):
-            phase_name += " - " + alt_phase_match.group(2).strip()
-
-        return phase_name, current_phase_number + 1
-
     def _parse_task_line(self, line: str, line_num: int) -> Task | None:
-        """Parse a task checkbox line. Returns Task or None if not a task."""
+        """Parse a task checkbox line or subsection header as task.
+
+        Accepts:
+        - Checkbox: - [ ] Task description
+        - Subsection: #### 1.1 Create validation script
+
+        Returns Task or None if not a task.
+        """
+        # Try checkbox format first
         checkbox_match = re.match(r"^\s*[-*+]\s+\[([xX ])\]\s+(.+)$", line)
-        if not checkbox_match:
-            return None
+        if checkbox_match:
+            completed = checkbox_match.group(1).lower() == "x"
+            description = checkbox_match.group(2).strip()
 
-        completed = checkbox_match.group(1).lower() == "x"
-        description = checkbox_match.group(2).strip()
+            # Skip strikethrough tasks
+            if re.match(r"^~~.+~~", description):
+                return None
 
-        # Skip strikethrough tasks
-        if re.match(r"^~~.+~~", description):
-            return None
+            return Task(description=description, completed=completed, line_number=line_num)
 
-        return Task(description=description, completed=completed, line_number=line_num)
+        # Try subsection format: #### 1.1 Task name or #### N.M Task name
+        subsection_match = re.match(r"^####\s+(?:\d+\.)?(\d+)\s+(.+)$", line)
+        if subsection_match:
+            description = subsection_match.group(2).strip()
+            return Task(description=description, completed=False, line_number=line_num)
+
+        return None
 
     def _save_phase(
         self,
@@ -192,16 +175,6 @@ class PlanParser:
                 phase_context_lines = []
                 in_overview = False
                 continue
-
-            # Try keyword-based phase header (only after overview)
-            if not in_overview:
-                keyword_result = self._parse_keyword_phase_header(line, phase_number)
-                if keyword_result:
-                    self._save_phase(current_phase, phase_context_lines, phases)
-                    phase_name, phase_number = keyword_result
-                    current_phase = Phase(name=phase_name, number=phase_number)
-                    phase_context_lines = []
-                    continue
 
             # Handle content lines
             if in_overview:
