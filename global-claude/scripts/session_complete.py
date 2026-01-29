@@ -143,9 +143,9 @@ def detect_current_phase(
         Tuple of (phase_name, phase_progress_dict)
         phase_progress_dict maps phase names to their progress percentage
     """
-    # Check for Phase sections (supports both ## and ### headers)
+    # Check for Phase sections (H2 only - sub-phases belong in sub-plan files)
     # Captures: "Phase N: Name" or "Phase N: Name ✅ COMPLETE"
-    phase_pattern = r"^#{2,3} (Phase \d+[^#\n]*)"
+    phase_pattern = r"^## (Phase \d+[^#\n]*)"
     phases = []
 
     for match in re.finditer(phase_pattern, plan_content, re.MULTILINE):
@@ -160,12 +160,12 @@ def detect_current_phase(
         phase_name = re.sub(r"\s*✅\s*$", "", phase_name).strip()
 
         # Find next phase or end of file
-        next_phase_match = re.search(r"\n#{2,3} Phase", plan_content[phase_start:])
+        next_phase_match = re.search(r"\n## Phase", plan_content[phase_start:])
         if next_phase_match:
             phase_end = phase_start + next_phase_match.start()
         else:
-            # Fall back to next H2/H3 section
-            next_section = re.search(r"\n#{2,3} ", plan_content[phase_start:])
+            # Fall back to next H2 section
+            next_section = re.search(r"\n## ", plan_content[phase_start:])
             phase_end = phase_start + next_section.start() if next_section else len(plan_content)
 
         phase_content = plan_content[phase_start:phase_end]

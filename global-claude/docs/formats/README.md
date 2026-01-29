@@ -9,6 +9,21 @@ Reference documentation for all plan-related data structures used by the plannin
 | [Plan File Format](plan-file-format-spec.md) | Complete plan file structure | Creating/editing plans |
 | [Frontmatter Fields](frontmatter-fields-reference.md) | YAML frontmatter dictionary | Understanding metadata |
 | [GitHub Issue Format](github-issue-format-spec.md) | Issue creation and parsing | GitHub sync integration |
+| [Handoff Format](handoff-format-spec.md) | Session handoff documents | Session resumption |
+| [Parsing Patterns](parsing-patterns-reference.md) | Regex patterns inventory | Maintaining parsers |
+| [Validation Examples](format-validation-examples.md) | Valid/invalid examples | Debugging format issues |
+| [Migration Recommendations](format-migration-recommendations.md) | Future format improvements | Planning format evolution |
+
+## Templates
+
+Copy-paste ready templates for creating new plans and handoffs:
+
+| Template | Purpose |
+|----------|---------|
+| [plan-template.md](templates/plan-template.md) | Implementation plan (single deliverable) |
+| [plan-template-with-subplans.md](templates/plan-template-with-subplans.md) | Epic plan with sub-plan structure |
+| [handoff-template.md](templates/handoff-template.md) | Session handoff document |
+| [github-issue-template.md](templates/github-issue-template.md) | Phase issue body format |
 
 ## Two Valid Plan Formats
 
@@ -66,12 +81,30 @@ These scripts consume plan formats:
 | `plan_lifecycle.py` | Status transitions | Completion detection |
 | `decompose_plan.py` | Sub-plan creation | Phase detection |
 
+## Validation Tooling
+
+Use `validate_plan_format.py` to check plans against the format specification:
+
+```bash
+# Basic validation
+global-claude/scripts/validate_plan_format.py ~/.claude/plans/my-plan/main.md
+
+# JSON output (for CI/CD)
+global-claude/scripts/validate_plan_format.py plan.md --json
+
+# Strict mode (catches deprecated patterns)
+global-claude/scripts/validate_plan_format.py plan.md --strict
+```
+
+See [format-validation-examples.md](format-validation-examples.md) for examples of valid and invalid formats.
+
 ## Related Documentation
 
+- [USING_FORMAT_SPECS.md](USING_FORMAT_SPECS.md) - Practical usage guide
 - [PLANNING_STANDARDS.md](../planning/PLANNING_STANDARDS.md) - Planning workflow and best practices
 - [SESSION_TRACKING.md](../planning/SESSION_TRACKING.md) - Session management
 - [CANONICAL-EXAMPLES.md](../../plans/CANONICAL-EXAMPLES.md) - Reference implementations
 
 ---
 
-**Last Updated**: 2026-01-28
+**Last Updated**: 2026-01-29

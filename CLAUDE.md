@@ -929,6 +929,27 @@ Key topics covered:
 - Templates and examples
 - Best practices and common violations
 
+# Plan Format Specifications
+
+**Comprehensive format documentation for plans, handoffs, and related files.**
+
+**Reference directory:** [global-claude/docs/formats/](global-claude/docs/formats/)
+
+| Spec | Purpose |
+|------|---------|
+| [plan-file-format-spec.md](global-claude/docs/formats/plan-file-format-spec.md) | Plan file structure, phase headers (H2 only), task checkboxes |
+| [frontmatter-fields-reference.md](global-claude/docs/formats/frontmatter-fields-reference.md) | All frontmatter fields with types and examples |
+| [handoff-format-spec.md](global-claude/docs/formats/handoff-format-spec.md) | Session handoff document structure |
+| [github-issue-format-spec.md](global-claude/docs/formats/github-issue-format-spec.md) | GitHub Issue structure for plan sync |
+| [parsing-patterns-reference.md](global-claude/docs/formats/parsing-patterns-reference.md) | Regex patterns used by parsing scripts |
+
+**Validation:** Use `validate_plan_format.py` to check plan files:
+```bash
+global-claude/scripts/validate_plan_format.py ~/.claude/plans/my-plan/main.md
+```
+
+**Templates:** Copy-paste templates in [global-claude/docs/formats/templates/](global-claude/docs/formats/templates/)
+
 # Ralph Loop Plugin
 
 **Iterative development loop for autonomous task completion.**

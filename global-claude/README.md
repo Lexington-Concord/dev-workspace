@@ -114,3 +114,9 @@ readlink ~/.claude/plans
 - [MIGRATION.md](MIGRATION.md) - Migration details and rollback instructions
 - [../CLAUDE.md](../CLAUDE.md) - Main project instructions
 - [../.claude/README.md](../.claude/README.md) - Workspace-specific tools
+
+## Documentation
+
+- [docs/formats/README.md](docs/formats/README.md) - Plan format specifications
+- [docs/planning/PLANNING_STANDARDS.md](docs/planning/PLANNING_STANDARDS.md) - Planning best practices
+- [docs/planning/SESSION_TRACKING.md](docs/planning/SESSION_TRACKING.md) - Session management guide

@@ -31,10 +31,8 @@ CATEGORY_KEYWORDS = {
     "implementation": ["implement", "build", "create", "develop", "setup", "core"],
 }
 
-# Header level constants
+# Header level constant (H2 only - sub-phases belong in sub-plan files)
 HEADER_LEVEL_H2 = 2
-HEADER_LEVEL_H3 = 3
-HEADER_LEVEL_H4 = 4
 
 # Plan quality score thresholds
 MIN_PLAN_QUALITY_SCORE = 50
@@ -44,42 +42,20 @@ RECOMMENDED_PLAN_QUALITY_SCORE = 70
 MIN_FRONTMATTER_PARTS = 3
 
 
-def _build_phase_id(phase_num: int, subletter: str | None, subnum: str | None) -> str:
-    """Build unique phase identifier from components."""
-    parts = [f"phase-{phase_num}"]
-    if subletter:
-        parts.append(subletter)
-    if subnum:
-        parts.append(subnum.lstrip("-"))
-    return "-".join(parts)
+def _build_phase_id(phase_num: int) -> str:
+    """Build unique phase identifier from phase number."""
+    return f"phase-{phase_num}"
 
 
-def _build_phase_title(phase_num: int, subletter: str | None, subnum: str | None, desc: str) -> str:
+def _build_phase_title(phase_num: int, desc: str) -> str:
     """Build full phase title from components."""
-    title = f"Phase {phase_num}"
-    if subletter:
-        title += subletter
-    if subnum:
-        title += subnum
-    return f"{title}: {desc}"
-
-
-def _get_parent_phase_id(level: int, phase_num: int, subletter: str | None) -> str | None:
-    """Determine parent phase ID based on hierarchy level."""
-    if level == HEADER_LEVEL_H3:
-        return f"phase-{phase_num}"
-    if level == HEADER_LEVEL_H4 and subletter:
-        return f"phase-{phase_num}{subletter}"
-    return None
+    return f"Phase {phase_num}: {desc}"
 
 
 def detect_phases(content: str) -> list[dict]:
-    """Find all '## Phase N:', '### Phase Na:', '#### Phase Na-i:' sections in markdown content.
+    """Find all '## Phase N:' sections in markdown content.
 
-    Supports multi-level hierarchy:
-    - H2: ## Phase 1: Foundation
-    - H3: ### Phase 2a: Core Feature
-    - H4: #### Phase 2a-i: Subtask
+    Only H2-level phases are supported. Sub-phases should be in separate sub-plan files.
 
     Args:
         content: Markdown content (without frontmatter)
@@ -87,23 +63,16 @@ def detect_phases(content: str) -> list[dict]:
     Returns:
         List of phase dictionaries containing:
             - number: Phase number (int)
-            - subletter: Phase subletter (str or None) e.g., 'a', 'b'
-            - subnum: Phase sub-number (str or None) e.g., 'i', 'ii'
-            - level: Header level (int) 2=H2, 3=H3, 4=H4
             - title: Full phase title (e.g., "Phase 1: Setup")
             - description: Phase description after colon
             - content: Phase content until next Phase or EOF
             - line_start: Starting line number
             - line_end: Ending line number
-            - phase_id: Unique identifier (e.g., "phase-1", "phase-2a", "phase-2a-i")
-            - parent_id: Parent phase_id (None for root phases)
+            - phase_id: Unique identifier (e.g., "phase-1")
     """
-    # Pattern matches H2/H3/H4 with Phase N[a][-i]: format
-    # Examples: "## Phase 1:", "### Phase 2a:", "#### Phase 2a-i:"
-    phase_pattern = (
-        r"^(?P<level>#{2,4}) Phase (?P<number>\d+)"
-        r"(?P<subletter>[a-z])?(?P<subnum>-[ivx]+)?[:\-]\s*(?P<desc>.+)$"
-    )
+    # Pattern matches H2 with Phase N: format only
+    # Example: "## Phase 1: Foundation"
+    phase_pattern = r"^## Phase (?P<number>\d+)[:\-]\s*(?P<desc>.+)$"
 
     phases = []
     lines = content.split("\n")
@@ -111,48 +80,35 @@ def detect_phases(content: str) -> list[dict]:
     for i, line in enumerate(lines):
         match = re.match(phase_pattern, line)
         if match:
-            level = len(match.group("level"))
             phase_num = int(match.group("number"))
-            subletter = match.group("subletter")
-            subnum = match.group("subnum")
             phase_desc = match.group("desc").strip()
 
             # Build identifiers using helpers
-            phase_id = _build_phase_id(phase_num, subletter, subnum)
-            full_title = _build_phase_title(phase_num, subletter, subnum, phase_desc)
+            phase_id = _build_phase_id(phase_num)
+            full_title = _build_phase_title(phase_num, phase_desc)
 
-            # Find content from this phase to next phase of same or higher level
+            # Find content from this phase to next H2 phase
             content_start = i + 1
             content_end = len(lines)
 
-            # Look for next header at same or higher level (fewer #s)
+            # Look for next H2 header
             for j in range(content_start, len(lines)):
-                next_match = re.match(r"^(?P<next_level>#{2,4}) ", lines[j])
-                if next_match:
-                    next_level = len(next_match.group("next_level"))
-                    if next_level <= level:
-                        content_end = j
-                        break
+                if re.match(r"^## ", lines[j]):
+                    content_end = j
+                    break
 
             # Extract content
             phase_content = "\n".join(lines[content_start:content_end]).strip()
 
-            # Determine parent phase_id for hierarchy
-            parent_id = _get_parent_phase_id(level, phase_num, subletter)
-
             phases.append(
                 {
                     "number": phase_num,
-                    "subletter": subletter,
-                    "subnum": subnum,
-                    "level": level,
                     "title": full_title,
                     "description": phase_desc,
                     "content": phase_content,
                     "line_start": i,
                     "line_end": content_end,
                     "phase_id": phase_id,
-                    "parent_id": parent_id,
                 }
             )
 
@@ -218,7 +174,7 @@ def determine_subplan_path(
     category: str,
     plan_dir: Path,
 ) -> tuple[Path, str, Path]:
-    """Determine file path and parent path for a phase based on hierarchy.
+    """Determine file path and parent path for a phase.
 
     Args:
         phase: Phase dictionary from detect_phases()
@@ -231,39 +187,12 @@ def determine_subplan_path(
             - parent_path_relative: Relative path to parent plan (for frontmatter)
             - category_dir: Category directory path
     """
-    level = phase["level"]
     filename = generate_filename(phase["title"])
 
-    if level == HEADER_LEVEL_H2:
-        # H2: {category}/phase-N.md
-        category_dir = plan_dir / category
-        file_path = category_dir / filename
-        parent_path_relative = "../../main.md"
-
-    elif level == HEADER_LEVEL_H3:
-        # H3: {category}/phase-N/phase-Na.md
-        # Parent directory is phase-{number}
-        parent_dir_name = f"phase-{phase['number']}"
-        category_dir = plan_dir / category / parent_dir_name
-        file_path = category_dir / filename
-        parent_path_relative = "../../../main.md"
-
-    elif level == HEADER_LEVEL_H4:
-        # H4: {category}/phase-N/phase-Na/phase-Na-i.md
-        # Parent directory is phase-{number}{subletter}
-        parent_number = phase["number"]
-        parent_subletter = phase.get("subletter", "")
-        parent_dir_name = f"phase-{parent_number}"
-        subparent_dir_name = f"phase-{parent_number}{parent_subletter}"
-        category_dir = plan_dir / category / parent_dir_name / subparent_dir_name
-        file_path = category_dir / filename
-        parent_path_relative = "../../../../main.md"
-
-    else:
-        # Default to root level (shouldn't happen with regex, but fallback)
-        category_dir = plan_dir / category
-        file_path = category_dir / filename
-        parent_path_relative = "../../main.md"
+    # H2: {category}/phase-N.md
+    category_dir = plan_dir / category
+    file_path = category_dir / filename
+    parent_path_relative = "../../main.md"
 
     return file_path, parent_path_relative, category_dir
 
@@ -276,27 +205,23 @@ class SubplanConfig:
     sub_plan_id: str
     category: str
     parent_path: str = "../../main.md"
-    level: int = 2
-    parent_plan_id: str | None = None
 
 
 def create_subplan_frontmatter(config: SubplanConfig) -> dict:
     """Generate frontmatter for sub-plan file.
 
     Args:
-        config: SubplanConfig with plan_root, sub_plan_id, category,
-                parent_path, level, and optional parent_plan_id
+        config: SubplanConfig with plan_root, sub_plan_id, category, parent_path
 
     Returns:
         Frontmatter dictionary
     """
-    frontmatter = {
+    return {
         "plan_root": config.plan_root,
         "plan_type": "sub_plan",
         "sub_plan_id": config.sub_plan_id,
         "sub_plan_category": config.category,
         "parent_path": config.parent_path,
-        "level": config.level,
         "status": "not_started",
         "created": datetime.now(UTC).isoformat(),
         # Notion fields (populated on first sync)
@@ -306,12 +231,6 @@ def create_subplan_frontmatter(config: SubplanConfig) -> dict:
         "last_synced": None,
         "sync_status": "not_synced",
     }
-
-    # Add parent_plan_id for hierarchical relationships (H3, H4)
-    if config.parent_plan_id:
-        frontmatter["parent_plan_id"] = config.parent_plan_id
-
-    return frontmatter
 
 
 def create_subplan_file(
@@ -352,14 +271,12 @@ def create_subplan_file(
     # Create category directory (and parent directories) if needed
     category_dir.mkdir(parents=True, exist_ok=True)
 
-    # Generate frontmatter with hierarchy metadata
+    # Generate frontmatter
     config = SubplanConfig(
         plan_root=plan_root,
         sub_plan_id=sub_plan_id,
         category=category,
         parent_path=parent_path_relative,
-        level=phase["level"],
-        parent_plan_id=phase.get("parent_id"),
     )
     frontmatter = create_subplan_frontmatter(config)
 
@@ -456,22 +373,15 @@ def create_subplan_file(
         "title": phase["title"],
         "sub_plan_id": sub_plan_id,
         "category": category,
-        "level": phase["level"],
-        "parent_plan_id": phase.get("parent_id"),
     }
 
 
 def _build_subplan_entry(ref: dict) -> dict:
     """Build a subplan entry dict from reference metadata."""
-    entry = {
+    return {
         "path": ref["path"],
         "title": ref["title"],
     }
-    if "level" in ref:
-        entry["level"] = ref["level"]
-    if ref.get("parent_plan_id"):
-        entry["parent_plan_id"] = ref["parent_plan_id"]
-    return entry
 
 
 def _merge_subplans(existing: list[dict], refs: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -660,7 +570,7 @@ def create_backup(main_file: Path) -> Path | None:
 
 
 def _display_phases(phases: list[dict], category_override: str | None, plan_dir: Path) -> None:
-    """Display detected phases with hierarchy information."""
+    """Display detected phases."""
     for phase in phases:
         category = category_override or determine_category(phase["title"], phase["content"])
         file_path, _, _ = determine_subplan_path(phase, category, plan_dir)
@@ -670,14 +580,9 @@ def _display_phases(phases: list[dict], category_override: str | None, plan_dir:
         subsection_count = len(re.findall(r"^###", phase["content"], re.MULTILINE))
         line_count = len(phase["content"].split("\n"))
 
-        indent = "  " * (phase["level"] - 2)
-        level_indicator = "##" * phase["level"]
-
-        print(f"{indent}{level_indicator} {phase['title']}")
-        print(f"{indent}   Path: {relative_path}")
-        if phase.get("parent_id"):
-            print(f"{indent}   Parent: {phase['parent_id']}")
-        print(f"{indent}   Stats: {todo_count} todos, {subsection_count} subsections, ~{line_count} lines")
+        print(f"## {phase['title']}")
+        print(f"   Path: {relative_path}")
+        print(f"   Stats: {todo_count} todos, {subsection_count} subsections, ~{line_count} lines")
         print()
 
 
@@ -804,7 +709,7 @@ def decompose_plan(
 
     if not phases:
         print("❌ No decomposable sections found")
-        print("   Looking for '## Phase N:' or '## Phase N -' headers")
+        print("   Looking for '## Phase N:' headers (H2 only)")
         return {
             "status": "error",
             "error": "No decomposable sections found",

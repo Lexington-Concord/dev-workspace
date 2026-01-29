@@ -32,27 +32,19 @@ Auto-decompose plan files with "## Phase N" sections into hierarchical sub-plans
 
 ## Section Detection
 
-The command detects multi-level phase hierarchies using H2, H3, and H4 headers:
+The command detects H2 phase headers only:
 
-**H2 (Root phases):**
+**Supported format:**
 - `## Phase 1: Setup Infrastructure`
 - `## Phase 2 - Core Implementation`
 
-**H3 (Sub-phases):**
-- `### Phase 2a: Core Feature`
-- `### Phase 2b: Integration`
-
-**H4 (Sub-sub-phases):**
-- `#### Phase 2a-i: Database Setup`
-- `#### Phase 2a-ii: API Setup`
-
-**Supported formats:**
-- Phase numbering: `Phase N` (e.g., Phase 1, Phase 2)
-- With subletter: `Phase Na` (e.g., Phase 2a, Phase 3b)
-- With sub-number: `Phase Na-i` (e.g., Phase 2a-i, Phase 2b-ii)
+**Phase numbering:**
+- `Phase N` (e.g., Phase 1, Phase 2)
 - Separators: `:` or `-` after phase identifier
 
-Each phase section includes all content until the next phase header at the same or higher level.
+Each phase section includes all content until the next `## Phase` header.
+
+**Note:** For complex multi-level plans, use separate plan files instead of nested headers. See [plan-file-format-spec.md](../docs/formats/plan-file-format-spec.md) for plan type guidance.
 
 ## Category Assignment
 
@@ -76,90 +68,47 @@ Sub-plan filenames are generated from phase titles using kebab-case:
 
 - `Phase 1: Setup Infrastructure` → `phase-1-setup-infrastructure.md`
 - `Phase 2: Core Implementation` → `phase-2-core-implementation.md`
-- `Phase 2a: Core Feature` → `phase-2a-core-feature.md`
-- `Phase 2a-i: Database Setup` → `phase-2a-i-database-setup.md`
 
 Filenames are limited to 50 characters.
 
-## Hierarchical Directory Structure
+## Directory Structure
 
-Multi-level plans create nested directory structures:
+Sub-plans are organized by category in a flat structure:
 
-**H2 phases** (root level):
-```
-implementation/phase-1-foundation.md
-implementation/phase-2-advanced.md
-```
-
-**H3 phases** (nested under parent):
-```
-implementation/phase-2/phase-2a-core-feature.md
-implementation/phase-2/phase-2b-integration.md
-```
-
-**H4 phases** (further nested):
-```
-implementation/phase-2/phase-2b/phase-2b-i-database-integration.md
-implementation/phase-2/phase-2b/phase-2b-ii-api-integration.md
-```
-
-**Full example structure:**
 ```
 ~/.claude/plans/my-project/
 ├── main.md
 ├── implementation/
-│   ├── phase-1-foundation.md          # H2
-│   ├── phase-2-advanced.md            # H2
-│   └── phase-2/                       # H3 parent dir
-│       ├── phase-2a-core-feature.md   # H3
-│       ├── phase-2b-integration.md    # H3
-│       └── phase-2b/                  # H4 parent dir
-│           ├── phase-2b-i-db.md       # H4
-│           └── phase-2b-ii-api.md     # H4
+│   ├── phase-1-foundation.md
+│   └── phase-2-core.md
+├── approaches/
+│   └── phase-3-design.md
 └── verification/
-    ├── phase-3-testing.md             # H2
-    └── phase-3/                       # H3 parent dir
-        └── phase-3a-unit-tests.md     # H3
+    └── phase-4-testing.md
 ```
 
-**Backward compatibility:** Plans with only H2 headers continue to work as before, creating flat directory structures.
+Each phase goes into its assigned category directory based on keyword matching.
 
 ## Frontmatter Structure
 
 ### Main Plan (main.md)
 
-After decomposition, the main plan gets a flat array with hierarchy metadata:
+After decomposition, the main plan gets a `sub_plans` array:
 
 ```yaml
 ---
 plan_type: root
 sub_plans:
-  # H2 root phases
   - path: implementation/phase-1-setup.md
     title: 'Phase 1: Setup'
-    level: 2
 
-  - path: implementation/phase-2-advanced.md
-    title: 'Phase 2: Advanced'
-    level: 2
+  - path: implementation/phase-2-core.md
+    title: 'Phase 2: Core Implementation'
 
-  # H3 sub-phases (with parent reference)
-  - path: implementation/phase-2/phase-2a-core.md
-    title: 'Phase 2a: Core Feature'
-    level: 3
-    parent_plan_id: phase-2-advanced
-
-  # H4 sub-sub-phases (with parent reference)
-  - path: implementation/phase-2/phase-2a/phase-2a-i-db.md
-    title: 'Phase 2a-i: Database Setup'
-    level: 4
-    parent_plan_id: phase-2a-core
+  - path: verification/phase-3-testing.md
+    title: 'Phase 3: Testing'
 ---
 ```
-
-**Hierarchy fields:**
-- `level`: Header level (2=H2, 3=H3, 4=H4)
-- `parent_plan_id`: Parent phase's sub_plan_id (for H3/H4 phases)
 
 ### Sub-Plans
 
@@ -169,20 +118,15 @@ Each sub-plan file includes:
 ---
 plan_root: plan-directory-name
 plan_type: sub_plan
-sub_plan_id: phase-2a-core
+sub_plan_id: phase-1-setup
 sub_plan_category: implementation
-parent_path: ../../../main.md         # Relative path (depth depends on level)
-level: 3                              # Header level
-parent_plan_id: phase-2-advanced      # Parent phase (for H3/H4 only)
+parent_path: ../../main.md
 status: not_started
 created: '2026-01-19T04:00:00+00:00'
 ---
 ```
 
-**Parent path calculation:**
-- H2: `../../main.md` (2 levels up)
-- H3: `../../../main.md` (3 levels up)
-- H4: `../../../../main.md` (4 levels up)
+See [frontmatter-fields-reference.md](../docs/formats/frontmatter-fields-reference.md) for complete field documentation.
 
 ## Options
 
@@ -382,15 +326,13 @@ Backups allow rollback if decomposition goes wrong.
 
 ### Current Limitations
 
-- **Single-level only**: No recursive decomposition yet
-- **Manual phase headers**: Must explicitly use "## Phase N:" format
+- **H2 headers only**: Must use `## Phase N:` format (H3/H4 not supported)
 - **Category heuristics**: May misclassify some phases
 - **No phase dependencies**: Can't enforce order or prerequisites
 
 ### Planned Features (Future)
 
 - Interactive mode (select which phases to decompose)
-- Recursive decomposition (sub-plans of sub-plans)
 - Phase dependency tracking
 - Custom category rules
 - Merge sub-plans back to main
@@ -435,6 +377,11 @@ chmod u+w ~/.claude/plans/my-plan/
 
 - `/session-done` - Wrap up work session and capture decomposition
 - `SESSION_TRACKING.md` - Full session tracking documentation
+
+## Format Specifications
+
+- [plan-file-format-spec.md](../docs/formats/plan-file-format-spec.md) - Plan file structure and phase headers
+- [frontmatter-fields-reference.md](../docs/formats/frontmatter-fields-reference.md) - Frontmatter field documentation
 
 ## Implementation
 

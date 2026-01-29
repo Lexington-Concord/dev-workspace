@@ -4,10 +4,66 @@ Complete specification for plan file structure, covering both implementation and
 
 ## Overview
 
-Plans are markdown files with optional YAML frontmatter. The planning system supports two formats:
+Plans are markdown files with optional YAML frontmatter. The planning system supports multiple plan types.
 
-1. **Implementation plans**: Full frontmatter, automated progress tracking
-2. **Epic plans**: No frontmatter, prose-based, GitHub Issues for tracking
+---
+
+## Plan Types
+
+### Epic Plans
+
+Large-scope projects requiring multiple phases and potentially sub-plans.
+
+**Characteristics:**
+- Large scope, multiple deliverables
+- Created as GitHub Project with multiple Issues
+- May use sub-plan files in category directories
+- Prose-based with GitHub Issues for tracking
+- No frontmatter required (optional)
+
+**Example scope:** "User Authentication System" with 5+ phases
+
+**When to use:** Multi-week projects with distinct deliverables that benefit from GitHub Project tracking.
+
+### Implementation Plans
+
+Focused projects targeting a specific deliverable.
+
+**Characteristics:**
+- Specific deliverable, focused scope
+- Single markdown file with H2 phases
+- Full frontmatter for automated progress tracking
+- Uses task checkboxes for progress
+- May become single GitHub Issue
+
+**Example scope:** "Add Password Reset Endpoint"
+
+**When to use:** Most development tasks. Projects completable in 1-5 days with clear deliverables.
+
+### Sub-Plans
+
+Components of an epic plan, stored as separate files.
+
+**Characteristics:**
+- Part of an epic plan
+- Separate file in category directory (`implementation/`, `verification/`, `approaches/`)
+- References parent plan in frontmatter (`parent_path`)
+- Created by `/decompose-plan` skill
+- Has own progress tracking
+
+**When to use:** When an epic phase is complex enough to warrant its own document.
+
+### Decision Guide
+
+| Scope | Timeline | Phases | GitHub Tracking | Plan Type |
+|-------|----------|--------|-----------------|-----------|
+| Small | 1-3 days | 1-3 | Single Issue | Implementation |
+| Medium | 1-2 weeks | 3-5 | Project + Issues | Epic |
+| Large | 2+ weeks | 5+ | Project + Sub-plans | Epic with Sub-plans |
+
+**Promotion:** An implementation plan can be promoted to an epic if scope grows. Move the file into a directory, rename to `main.md`, and add sub-plan files as needed.
+
+---
 
 ## File Structure
 
@@ -256,21 +312,32 @@ COMPLETED_PATTERN = r"^- \[x\]"     # Counts completed
 
 ### Deprecated Patterns
 
-The following patterns are deprecated but still recognized:
+The following patterns are deprecated but still recognized. They will be removed in format version 3.0.
+
+| Pattern | Status | Removal Target |
+|---------|--------|----------------|
+| `- [ ] ~~Cancelled~~` | Deprecated | Format v3.0 |
+| `#### 1.1 Subsection task` | Deprecated | Format v3.0 |
 
 ```markdown
 - [ ] ~~Cancelled task~~    # Counted as complete (deprecated)
 #### 1.1 Subsection task    # Subsection-as-task (deprecated)
 ```
 
+**Why deprecated:**
+- Strikethrough checkboxes: Ambiguous intent (cancelled vs completed), harder to parse
+- Subsection-as-task: Mixes heading hierarchy with task tracking, breaks checkbox counting
+
 **Migration**: Convert deprecated patterns to standard checkboxes:
 ```markdown
 # Instead of: - [ ] ~~Cancelled task~~
-- [x] ~~Cancelled~~ (superseded by other approach)
+- [x] Task description (cancelled: reason)
 
 # Instead of: #### 1.1 Create file
 - [ ] Create file
 ```
+
+**Validation**: The `validate_plan_format.py` script will warn about deprecated patterns.
 
 ---
 
@@ -368,14 +435,13 @@ Sub-plans are used for hierarchical epic plans, not for implementation plans.
 
 ```yaml
 ---
-plan_id: phase-1-setup
+plan_root: epic-plan
 plan_type: sub_plan
-status: in_progress
-parent_path: ../main.md
-plan_root: ..
-sub_plan_category: implementation
 sub_plan_id: phase-1-setup
-level: 1
+sub_plan_category: implementation
+parent_path: ../../main.md
+status: not_started
+created: 2026-01-28T12:00:00+00:00
 ---
 ```
 
@@ -410,8 +476,8 @@ def calculate_todo_progress(content):
 ### Phase Detection
 
 ```python
-# From session_complete.py
-PHASE_PATTERN = r"^#{2,3} (Phase \d+[^#\n]*)"
+# From session_complete.py (H2 only)
+PHASE_PATTERN = r"^## (Phase \d+[^#\n]*)"
 
 # Completion markers in headers
 COMPLETE_MARKERS = r"✅|COMPLETE|complete|Done|done"

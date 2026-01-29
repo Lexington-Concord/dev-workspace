@@ -292,4 +292,5 @@ notion_sync: true
 
 ## Documentation
 
-Full documentation: `global-claude/docs/planning/SESSION_TRACKING.md`
+- Full documentation: `global-claude/docs/planning/SESSION_TRACKING.md`
+- Handoff format: [handoff-format-spec.md](../docs/formats/handoff-format-spec.md)
