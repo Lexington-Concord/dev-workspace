@@ -64,28 +64,9 @@ images:
     target: dev
     skipPush: true
 
-dependencies:
-  backend:
-    path: ./fastapi-template
-    vars:
-      NAMESPACE: ${NAMESPACE}
-      CLUSTER_NAME: ${CLUSTER_NAME}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
-      IMAGE_TAG: ${IMAGE_TAG}
-      ENVIRONMENT: ${ENVIRONMENT}
-      LOG_LEVEL: ${LOG_LEVEL}
-    pipeline: deploy
-  frontend:
-    path: ./react-template
-    vars:
-      NAMESPACE: ${NAMESPACE}
-      CLUSTER_NAME: ${CLUSTER_NAME}
-      IMAGE_TAG: ${IMAGE_TAG}
-      ENVIRONMENT: ${ENVIRONMENT}
-      ROOT_DOMAIN: ${ROOT_DOMAIN}
-    pipeline: deploy
+# Services are loaded dynamically from services.yaml via deploy-services.sh
+# See: ./scripts/list-services.sh for current service registry
+# Add services via: ./scripts/add-service.sh <name> [backend|frontend]
 
 pipelines:
   deploy:
@@ -108,7 +89,8 @@ pipelines:
       bash scripts/ensure-oathkeeper-jwt-keys.sh
       bash scripts/ensure-tls-secret.sh
       create_deployments --all
-      run_dependencies --all
+      # Deploy services from registry (replaces run_dependencies)
+      bash scripts/deploy-services.sh
   dev:
     run: |-
       bash scripts/devspace-banner.sh STANDALONE meta-workspace "Dev mode: all services"
@@ -129,7 +111,8 @@ pipelines:
       bash scripts/ensure-oathkeeper-jwt-keys.sh
       bash scripts/ensure-tls-secret.sh
       create_deployments --all
-      run_dependencies --all
+      # Deploy services from registry (replaces run_dependencies)
+      bash scripts/deploy-services.sh
       start_dev --all
   e2e-tests:
     run: |-
@@ -154,7 +137,8 @@ pipelines:
       bash scripts/ensure-oathkeeper-jwt-keys.sh
       bash scripts/ensure-tls-secret.sh
       create_deployments --all
-      run_dependencies --all
+      # Deploy services from registry (replaces run_dependencies)
+      bash scripts/deploy-services.sh
 
       # Wait for all services to be ready
       echo "Waiting for services to be ready..."
@@ -296,6 +280,20 @@ commands:
       - -c
       - |
         devspace logs -l app.kubernetes.io/component=openapi-mcp --namespace ${NAMESPACE}
+  list-services:
+    description: "List all services from services.yaml registry"
+    command: bash
+    args:
+      - -c
+      - |
+        bash scripts/list-services.sh "$@"
+  add-service:
+    description: "Add a new service from template (usage: devspace run add-service -- <name> [backend|frontend] [--port <port>])"
+    command: bash
+    args:
+      - -c
+      - |
+        bash scripts/add-service.sh "$@"
 
 # Deployment definitions
 

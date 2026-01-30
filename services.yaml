@@ -1,0 +1,42 @@
+# Services Registry
+# Defines services to orchestrate via meta-work's devspace.yaml
+#
+# Each service has:
+#   path:      Path to service directory (relative to meta-work root)
+#   type:      backend | frontend
+#   hostname:  Subdomain for Traefik routing (e.g., api -> api.${ROOT_DOMAIN})
+#   dev_port:  Optional port for local dev port forwarding
+#   database:  Database name (backend services only)
+#   enabled:   Whether to include in orchestration
+#
+# Usage:
+#   - Templates are for template development (enabled by default)
+#   - Generated services go in services/ directory
+#   - Add services via: ./scripts/add-service.sh <name> [backend|frontend]
+
+services:
+  # Templates (for template development)
+  backend-template:
+    path: ./fastapi-template
+    type: backend
+    hostname: api
+    dev_port: 8000
+    database: app
+    enabled: true
+
+  frontend-template:
+    path: ./react-template
+    type: frontend
+    hostname: app
+    dev_port: 5173
+    enabled: true
+
+  # Generated services (added via add-service.sh)
+  # Example:
+  # user-service:
+  #   path: ./services/user-service
+  #   type: backend
+  #   hostname: user-service
+  #   dev_port: 8001
+  #   database: user_service
+  #   enabled: true

@@ -18,7 +18,7 @@ Templates use **dependencies approach** for flexible deployment:
 **Root orchestration** (`/home/matthew/workspace/meta-work/devspace.yaml`):
 - Creates `meta-workspace` cluster
 - Deploys infrastructure (Postgres, Kratos, Oathkeeper, MCP servers)
-- Calls backend/frontend as dependencies via `run_dependencies --all`
+- Deploys services from `services.yaml` registry via `scripts/deploy-services.sh`
 - Manages image builds and k3d imports
 - Configures dev mode (port forwarding, sync)
 
@@ -27,7 +27,7 @@ Templates use **dependencies approach** for flexible deployment:
   - Creates own cluster (`fastapi-template` or `react-template`)
   - Deploys own dependencies (e.g., Postgres for backend)
   - Full development environment
-- **Dependency mode** (called from root via `run_dependencies`):
+- **Dependency mode** (called from root via `scripts/deploy-services.sh`):
   - Skips cluster creation (uses parent's cluster)
   - Deploys app only (assumes infrastructure exists)
   - Minimal setup for integration
@@ -49,6 +49,7 @@ fi
 | Root | `cd meta-work && devspace dev` | Full-stack development, integration testing |
 | Backend standalone | `cd fastapi-template && devspace dev` | Backend-only development, API testing |
 | Frontend standalone | `cd react-template && devspace dev` | Frontend-only development, UI testing |
+| Service standalone | `cd services/<name> && devspace dev` | Single service development |
 | Root deploy | `cd meta-work && devspace deploy` | Production-like deployment without dev mode |
 
 ## Image Building Strategy
@@ -68,6 +69,10 @@ devspace build                       # Build images only
 devspace deploy                      # Deploy without logs
 devspace purge                       # Remove all deployments
 
+# Service management
+devspace run list-services           # List all registered services
+devspace run add-service -- user-service backend --port 8001  # Add new service
+
 # Backend standalone
 cd /home/matthew/workspace/meta-work/fastapi-template
 devspace dev                         # Backend + Postgres
@@ -75,6 +80,10 @@ devspace dev                         # Backend + Postgres
 # Frontend standalone
 cd /home/matthew/workspace/meta-work/react-template
 devspace dev                         # Frontend only
+
+# Generated service standalone
+cd /home/matthew/workspace/meta-work/services/user-service
+devspace dev                         # Service + its own dependencies
 ```
 
 ## For Template Users
@@ -85,6 +94,62 @@ When you generate a service from fastapi-template or react-template using Copier
 - Dual-mode logic allows both standalone and coordinated operation
 
 **This meta-workspace pattern is for template development, not production services.**
+
+## Multi-Service Architecture
+
+**Services Registry**: `services.yaml` defines which services to orchestrate.
+
+```yaml
+# services.yaml structure
+services:
+  backend-template:
+    path: ./fastapi-template
+    type: backend
+    hostname: api              # → api.${ROOT_DOMAIN}
+    dev_port: 8000
+    database: app
+    enabled: true
+
+  user-service:
+    path: ./services/user-service
+    type: backend
+    hostname: user-service
+    dev_port: 8001
+    database: user_service
+    enabled: true
+```
+
+**Adding a new service:**
+```bash
+./scripts/add-service.sh user-service backend --port 8001
+# 1. Generates services/user-service/ from fastapi-template via Copier
+# 2. Adds entry to services.yaml
+# 3. Prints next steps
+
+devspace dev  # Now includes user-service
+```
+
+**Disabling a service temporarily:**
+```yaml
+# In services.yaml
+user-service:
+  enabled: false  # Won't start with devspace dev from root
+```
+
+**Service directory structure:**
+```
+meta-work/
+├── services.yaml              # Service registry
+├── services/                  # Generated services
+│   ├── user-service/
+│   └── billing-service/
+├── fastapi-template/          # Template (for development)
+├── react-template/            # Template (for development)
+└── scripts/
+    ├── add-service.sh         # Generate + register service
+    ├── list-services.sh       # Show registry
+    └── deploy-services.sh     # Deploy all enabled services
+```
 
 ## DevSpace Abstraction Rules
 
