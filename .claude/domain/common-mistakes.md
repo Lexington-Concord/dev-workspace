@@ -103,8 +103,45 @@ class User(SQLModel, table=True):
 
 ---
 
+### Sacrificing Quality for Speed (2026-01-30)
+
+**Problem**: When debugging or fixing issues, patching symptoms one-by-one instead of understanding and fixing the root cause. Adding quick hacks to multiple files instead of designing a proper solution.
+
+**Why This Is Wrong**:
+- Creates spaghetti code and technical debt
+- Each patch creates new edge cases that need more patches
+- Leads to inconsistent behavior across the codebase
+- Makes the system harder to understand and maintain
+- We are building production-ready software, not prototypes
+
+**Correct Approach**:
+1. Stop and understand the root cause before writing any fix
+2. Research the proper solution (check docs, known issues, patterns)
+3. Design a fix that addresses the root cause, not symptoms
+4. Apply the fix consistently across all affected areas
+5. Test thoroughly before moving on
+
+**Example**:
+```
+# ❌ WRONG - Patching symptoms
+"Port 80 is in use → change to 8080 in this script"
+".env not loading → add source .env to this hook"
+"Namespace invalid → add validation here"
+... repeat for every file that has the same issue
+
+# ✅ CORRECT - Fix root cause
+"DevSpace vars with defaults ignore .env files (GitHub #2248).
+ Let me understand why and design a solution that works everywhere."
+```
+
+**Lesson**: Precision over speed. One proper fix is better than five quick hacks.
+
+**Source**: Debug session feedback
+
+---
+
 *(Add new mistakes here as they're discovered)*
 
 ---
 
-**Last Updated**: 2026-01-29
+**Last Updated**: 2026-01-30

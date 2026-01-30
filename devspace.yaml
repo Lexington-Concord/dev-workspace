@@ -2,6 +2,7 @@ version: v2beta1
 name: "meta-workspace"
 
 vars:
+  DEVSPACE_ENV_FILE: ".env"
   CLUSTER_NAME:
     default: "meta-workspace"
     source: env
@@ -209,16 +210,6 @@ dev:
       - path: ./react-template/public:/app/public
       - path: ./react-template/index.html:/app/index.html
         file: true
-
-hooks:
-  - events: ["after:build"]
-    command: |-
-      if k3d cluster list | grep -q "^${CLUSTER_NAME} "; then
-        k3d image import ${runtime.images.backend.image}:${runtime.images.backend.tag} -c ${CLUSTER_NAME}
-        k3d image import ${runtime.images.frontend.image}:${runtime.images.frontend.tag} -c ${CLUSTER_NAME}
-      else
-        echo "Skipping image import - cluster ${CLUSTER_NAME} not found (will import during deployment)"
-      fi
 
 commands:
   backend-only:
