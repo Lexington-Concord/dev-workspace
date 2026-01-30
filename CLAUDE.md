@@ -8,34 +8,6 @@ Configuration for working with Claude Code AI assistant.
 
 ---
 
-# Infrastructure Separation
-
-Claude infrastructure is split between two directories:
-
-| Directory | Purpose | Scope |
-|-----------|---------|-------|
-| `global-claude/` | Planning, session management, workflow tools | All workspaces (symlinked to `~/.claude/`) |
-| `.claude/` | Review agents, domain context, workspace commands | This workspace only |
-
-**global-claude/** (→ `~/.claude/`):
-- Session tracking: `/session-done`, `/start-issue`
-- Plan management: `/plan-to-issues`, lifecycle scripts
-- Global hooks: plan-exit-structure, post_todo_complete
-- Settings: permissions, tool configurations
-
-**.claude/** (workspace-specific):
-- Review agents: code-reviewer, architecture-reviewer, etc.
-- Domain context: database-schema, architecture docs
-- Workspace commands: devspace, alembic, microservice init
-
-**Installation:** Run `./install-claude.sh` to create symlinks from `~/.claude/` to `global-claude/`.
-
-**Documentation:**
-- [global-claude/README.md](global-claude/README.md) - Global infrastructure
-- [.claude/README.md](.claude/README.md) - Workspace tools
-- [global-claude/MIGRATION.md](global-claude/MIGRATION.md) - Migration details
-
----
 
 # DevSpace Configuration Architecture
 
@@ -828,7 +800,7 @@ The old `📍 Working on: plan-name` marker system still works but is deprecated
 
 ## Documentation
 
-**Full documentation:** `global-claude/docs/planning/SESSION_TRACKING.md`
+**Full documentation:** `~/.claude/docs/planning/SESSION_TRACKING.md`
 
 **Covers:**
 - GitHub-first workflow (recommended)
@@ -885,7 +857,7 @@ When a phase completes (100% progress):
 
 ## Documentation
 
-**Full documentation:** [global-claude/commands/plan-lifecycle.md](global-claude/commands/plan-lifecycle.md)
+**Full documentation:** [~/.claude/commands/plan-lifecycle.md](~/.claude/commands/plan-lifecycle.md)
 
 # Plan Decomposition
 
@@ -913,13 +885,13 @@ When a phase completes (100% progress):
 
 ## Documentation
 
-**Full documentation:** [global-claude/commands/decompose-plan.md](global-claude/commands/decompose-plan.md)
+**Full documentation:** [~/.claude/commands/decompose-plan.md](~/.claude/commands/decompose-plan.md)
 
 **Covers:** Section detection, category heuristics, file naming, frontmatter structure, troubleshooting
 
 # Planning Standards
 
-**For universal planning standards, guidelines, and best practices, see [global-claude/docs/planning/PLANNING_STANDARDS.md](global-claude/docs/planning/PLANNING_STANDARDS.md)**
+**For universal planning standards, guidelines, and best practices, see [~/.claude/docs/planning/PLANNING_STANDARDS.md](~/.claude/docs/planning/PLANNING_STANDARDS.md)**
 
 Key topics covered:
 - Fresh-context execution principle
@@ -933,22 +905,22 @@ Key topics covered:
 
 **Comprehensive format documentation for plans, handoffs, and related files.**
 
-**Reference directory:** [global-claude/docs/formats/](global-claude/docs/formats/)
+**Reference directory:** [~/.claude/docs/formats/](~/.claude/docs/formats/)
 
 | Spec | Purpose |
 |------|---------|
-| [plan-file-format-spec.md](global-claude/docs/formats/plan-file-format-spec.md) | Plan file structure, phase headers (H2 only), task checkboxes |
-| [frontmatter-fields-reference.md](global-claude/docs/formats/frontmatter-fields-reference.md) | All frontmatter fields with types and examples |
-| [handoff-format-spec.md](global-claude/docs/formats/handoff-format-spec.md) | Session handoff document structure |
-| [github-issue-format-spec.md](global-claude/docs/formats/github-issue-format-spec.md) | GitHub Issue structure for plan sync |
-| [parsing-patterns-reference.md](global-claude/docs/formats/parsing-patterns-reference.md) | Regex patterns used by parsing scripts |
+| [plan-file-format-spec.md](~/.claude/docs/formats/plan-file-format-spec.md) | Plan file structure, phase headers (H2 only), task checkboxes |
+| [frontmatter-fields-reference.md](~/.claude/docs/formats/frontmatter-fields-reference.md) | All frontmatter fields with types and examples |
+| [handoff-format-spec.md](~/.claude/docs/formats/handoff-format-spec.md) | Session handoff document structure |
+| [github-issue-format-spec.md](~/.claude/docs/formats/github-issue-format-spec.md) | GitHub Issue structure for plan sync |
+| [parsing-patterns-reference.md](~/.claude/docs/formats/parsing-patterns-reference.md) | Regex patterns used by parsing scripts |
 
 **Validation:** Use `validate_plan_format.py` to check plan files:
 ```bash
-global-claude/scripts/validate_plan_format.py ~/.claude/plans/my-plan/main.md
+~/.claude/scripts/validate_plan_format.py ~/.claude/plans/my-plan/main.md
 ```
 
-**Templates:** Copy-paste templates in [global-claude/docs/formats/templates/](global-claude/docs/formats/templates/)
+**Templates:** Copy-paste templates in [~/.claude/docs/formats/templates/](~/.claude/docs/formats/templates/)
 
 # Ralph Loop Plugin
 
@@ -980,7 +952,7 @@ global-claude/scripts/validate_plan_format.py ~/.claude/plans/my-plan/main.md
 
 ## Documentation
 
-**Full documentation:** `global-claude/docs/workflow/RALPH_LOOP.md`
+**Full documentation:** `~/.claude/docs/workflow/RALPH_LOOP.md`
 
 **Covers:**
 - How it works (iterative prompt feeding)
