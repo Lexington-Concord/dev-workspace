@@ -206,11 +206,7 @@ class KnowledgeIndex:
 
         for indexed_pattern, indices in self._file_pattern_index.items():
             # Check if patterns match or if indexed pattern matches query as file
-            if pattern == indexed_pattern:
-                matching_indices.extend(indices)
-            elif fnmatch(pattern, indexed_pattern):
-                matching_indices.extend(indices)
-            elif fnmatch(indexed_pattern, pattern):
+            if pattern == indexed_pattern or fnmatch(pattern, indexed_pattern) or fnmatch(indexed_pattern, pattern):
                 matching_indices.extend(indices)
 
         entries = self._deduplicate(matching_indices)
@@ -270,6 +266,18 @@ class KnowledgeIndex:
                 matching_indices.extend(indices)
 
         # Full-text search on entry content
+        self._search_entry_content(query_lower, matching_indices)
+
+        entries = self._deduplicate(matching_indices)
+        return self._sort_by_priority(entries)
+
+    def _search_entry_content(self, query_lower: str, matching_indices: list[int]) -> None:
+        """Search entry content for query matches.
+
+        Args:
+            query_lower: Lowercase search query.
+            matching_indices: List to append matching indices to (mutated).
+        """
         for idx, entry in enumerate(self._entries):
             if idx in matching_indices:
                 continue
@@ -286,9 +294,6 @@ class KnowledgeIndex:
                 if isinstance(section_text, str) and query_lower in section_text.lower():
                     matching_indices.append(idx)
                     break
-
-        entries = self._deduplicate(matching_indices)
-        return self._sort_by_priority(entries)
 
     def get_all_entries(self) -> list[dict]:
         """Get all indexed entries.
@@ -311,7 +316,7 @@ _default_index: KnowledgeIndex | None = None
 
 def _get_default_index() -> KnowledgeIndex:
     """Get or create the default index instance."""
-    global _default_index
+    global _default_index  # noqa: PLW0603 - singleton pattern for module-level convenience
     if _default_index is None:
         _default_index = KnowledgeIndex()
     return _default_index

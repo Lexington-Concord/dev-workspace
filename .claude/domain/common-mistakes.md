@@ -1,0 +1,110 @@
+# Common Mistakes & Lessons Learned
+
+> **Purpose**: Help future developers (and Claude!) avoid repeating mistakes.
+
+---
+
+## Code Quality & Testing
+
+### Dismissing Test Failures as "Pre-existing" (2026-01-29)
+
+**Problem**: When tests fail, dismissing them as "pre-existing" or "unrelated to my changes" instead of fixing them.
+
+**Why This Is Wrong**:
+- Broken tests indicate broken code - someone needs to fix them
+- "Not my problem" attitude leaves technical debt for others
+- The codebase should always be in a clean state
+
+**Correct Approach**:
+1. If tests fail, flag them to the user
+2. Investigate and fix the failures
+3. Don't leave a mess behind - clean up what you find
+
+**Example**:
+```
+# ❌ WRONG attitude
+"These 2 failing tests are pre-existing issues unrelated to my changes."
+
+# ✅ CORRECT attitude
+"I found 2 failing tests. Let me investigate and fix them."
+```
+
+**Lesson**: If it's broken, fix it. Don't rationalize leaving broken tests.
+
+**Source**: Code review feedback
+
+---
+
+### Not Using Available DevSpace Tools (2026-01-29)
+
+**Problem**: Saying "I can't do this, database isn't running" instead of using available DevSpace commands to start infrastructure.
+
+**Why This Is Wrong**:
+- DevSpace skills (`/devspace-status`, `devspace dev`) exist to manage infrastructure
+- Claiming inability when tools are available wastes time
+- Creates unnecessary back-and-forth with user
+
+**Correct Approach**:
+1. Check what infrastructure tools are available
+2. Use `devspace dev` or relevant skills to start what's needed
+3. Don't work harder than necessary - use the tools
+
+**Example**:
+```
+# ❌ WRONG
+"The alembic check requires a running database. I can't proceed."
+
+# ✅ CORRECT
+"Let me start the database with devspace dev, then run the migration check."
+```
+
+**Lesson**: Use the tools available. Don't declare inability when infrastructure can be started.
+
+**Source**: User feedback
+
+---
+
+## Project-Specific Mistakes
+
+### Contorting Models to Match Migrations (2026-01-29)
+
+**Problem**: When schema drift occurs between models and migrations, modifying the model's `__table_args__` to match what a migration created, instead of using Alembic to generate correct migrations.
+
+**Why This Is Wrong**:
+- Models are the source of truth, not migrations
+- Hand-editing models to match migration artifacts is backwards
+- Creates fragile, confusing model definitions
+- Alembic exists to sync DB schema TO models, not the other way around
+
+**Correct Approach**:
+1. Keep model definitions clean and semantic
+2. Use `alembic revision --autogenerate` to detect drift
+3. Let Alembic generate migrations that bring DB in line with models
+4. Don't hand-roll constraint names in models to match existing DB
+
+**Example**:
+```python
+# ❌ WRONG - Contorting model to match migration
+class User(SQLModel, table=True):
+    __table_args__ = (
+        sa.UniqueConstraint("kratos_identity_id", name="uq_app_user_kratos_identity_id"),
+        sa.Index("idx_app_user_kratos_identity_id", "kratos_identity_id"),
+    )
+
+# ✅ CORRECT - Clean model definition
+class User(SQLModel, table=True):
+    kratos_identity_id: UUID | None = Field(unique=True, index=True)
+# Then use `alembic revision --autogenerate` to fix drift
+```
+
+**Lesson**: Models define intent. Alembic syncs DB to models. Never work backwards.
+
+**Source**: User feedback after incorrect schema fix
+
+---
+
+*(Add new mistakes here as they're discovered)*
+
+---
+
+**Last Updated**: 2026-01-29

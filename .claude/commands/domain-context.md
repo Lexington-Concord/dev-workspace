@@ -26,11 +26,21 @@ Load all project-specific context from `.claude/domain/` files into the current 
 - **Need specific search** → Use `/recall <query>` to find specific information
 - **Files are empty** → Populate memory files first using templates from `.claude-memory/`
 
+## Implementation
+
+1. Run the freshness check script to get file metadata:
+   ```bash
+   ~/.claude/scripts/domain_freshness.py .claude/domain --json
+   ```
+2. Use the Glob tool to find all `.md` files in `.claude/domain/`
+3. Use the Read tool to read each file's content
+4. Display formatted output with section headers and staleness warnings
+
 ## What It Does
 
 1. Checks if `.claude/domain/` directory exists
 2. Finds all `.md` files in that directory
-3. Reads each file's content and last-modified timestamp
+3. Reads each file's content and last-modified timestamp (via `domain_freshness.py`)
 4. Displays formatted output with section headers
 5. **Warns if any file is >30 days old** (staleness detection)
 6. Provides suggestions if directory is missing or empty

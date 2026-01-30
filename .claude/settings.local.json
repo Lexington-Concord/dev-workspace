@@ -5,7 +5,8 @@
       "Bash(~/.claude/scripts/session_complete.py:*)",
       "Bash(~/.claude/skills/debug-end.sh)",
       "Bash(ls:*)",
-      "Bash(~/.claude/plug-n-brain/**/*)"
+      "Bash(~/.claude/plug-n-brain/**/*)",
+      "Bash(~/.claude/scripts/domain_freshness.py:*)"
     ],
     "ask": []
   },

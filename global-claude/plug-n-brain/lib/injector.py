@@ -29,8 +29,8 @@ lib_dir = Path(__file__).parent
 if str(lib_dir) not in sys.path:
     sys.path.insert(0, str(lib_dir))
 
-from indexer import KnowledgeIndex
-from scorer import rank_entries
+from indexer import KnowledgeIndex  # noqa: E402 - import after sys.path modification
+from scorer import rank_entries  # noqa: E402
 
 # Constants
 DEFAULT_MAX_ENTRIES = 5
@@ -238,7 +238,7 @@ def format_injection(
     return "\n".join(lines)
 
 
-def get_relevant_patterns(
+def get_relevant_patterns(  # noqa: PLR0913 - many optional params for flexibility
     file_path: str | None = None,
     keywords: Sequence[str] | None = None,
     context: str | None = None,

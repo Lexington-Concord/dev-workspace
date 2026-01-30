@@ -72,7 +72,14 @@
       "Skill(simplify:*)",
       "Skill(verify)",
       "Skill(verify:*)",
-      "Bash(FRONTEND_URL=http://localhost:5173 npm run test:e2e:*)"
+      "Bash(FRONTEND_URL=http://localhost:5173 npm run test:e2e:*)",
+      "Bash(global-claude/scripts/domain_freshness.py:*)",
+      "Bash(git -C fastapi-template log --oneline -1)",
+      "Bash(git -C fastapi-template log --oneline origin/main -1)",
+      "Bash(git -C react-template log --oneline -1)",
+      "Bash(git -C react-template log --oneline origin/main -1)",
+      "Bash(gh workflow run:*)",
+      "Bash(gh run watch:*)"
     ],
     "deny": [
       "Edit(../**/alembic/versions/*.py)",

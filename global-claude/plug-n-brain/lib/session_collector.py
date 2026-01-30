@@ -29,7 +29,7 @@ RUFF_VIOLATION_PATTERN = re.compile(
 )
 
 # Session context temp file (set by hooks)
-SESSION_CONTEXT_FILE = Path(os.environ.get("HOME", "/tmp")) / ".claude" / "session-context.json"
+SESSION_CONTEXT_FILE = Path(os.environ.get("HOME") or "/tmp") / ".claude" / "session-context.json"  # noqa: S108
 
 
 @dataclass
@@ -179,8 +179,8 @@ def run_ruff_check(path: Path | str) -> tuple[str, list[RuffViolation]]:
         Tuple of (raw_output, parsed_violations).
     """
     try:
-        result = subprocess.run(
-            ["uv", "run", "ruff", "check", str(path)],
+        result = subprocess.run(  # noqa: S603 - trusted subprocess
+            ["uv", "run", "ruff", "check", str(path)],  # noqa: S607
             capture_output=True,
             text=True,
             timeout=60,
@@ -188,11 +188,12 @@ def run_ruff_check(path: Path | str) -> tuple[str, list[RuffViolation]]:
         )
         output = result.stdout + result.stderr
         violations = parse_ruff_violations(output)
-        return output, violations
     except subprocess.TimeoutExpired:
         return "ruff check timed out", []
     except FileNotFoundError:
         return "ruff not found", []
+    else:
+        return output, violations
 
 
 def get_git_changed_files(repo_path: Path | str | None = None) -> list[Path]:
@@ -207,7 +208,7 @@ def get_git_changed_files(repo_path: Path | str | None = None) -> list[Path]:
     try:
         cwd = Path(repo_path) if repo_path else None
         result = subprocess.run(
-            ["git", "diff", "--name-only", "HEAD"],
+            ["git", "diff", "--name-only", "HEAD"],  # noqa: S607 - trusted subprocess
             capture_output=True,
             text=True,
             timeout=10,
@@ -234,7 +235,7 @@ def get_git_diff_summary(repo_path: Path | str | None = None) -> str:
     try:
         cwd = Path(repo_path) if repo_path else None
         result = subprocess.run(
-            ["git", "diff", "--stat", "HEAD"],
+            ["git", "diff", "--stat", "HEAD"],  # noqa: S607 - trusted subprocess
             capture_output=True,
             text=True,
             timeout=10,

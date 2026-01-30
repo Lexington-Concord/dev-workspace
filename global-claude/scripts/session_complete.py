@@ -13,7 +13,9 @@ Updates plan frontmatter with session metadata:
 import argparse
 import json
 import logging
+import os
 import re
+import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -524,6 +526,100 @@ def _update_frontmatter(
         return lifecycle_actions
 
 
+def _find_learning_hook() -> Path | None:
+    """Find the learning hook script.
+
+    Returns:
+        Path to hook script if found, None otherwise.
+    """
+    home = Path.home()
+    hook_paths = [
+        home / ".claude" / "plug-n-brain" / "hooks" / "session-end-learn.sh",
+        Path(__file__).parent.parent / "plug-n-brain" / "hooks" / "session-end-learn.sh",
+    ]
+
+    for path in hook_paths:
+        if path.exists():
+            return path
+    return None
+
+
+def _execute_learning_hook(hook_path: Path, repo_path: Path | None) -> subprocess.CompletedProcess[str] | None:
+    """Execute the learning hook subprocess.
+
+    Args:
+        hook_path: Path to the hook script.
+        repo_path: Repository path for context collection.
+
+    Returns:
+        CompletedProcess on success, None on error.
+    """
+    env = os.environ.copy()
+    if repo_path:
+        env["CLAUDE_PROJECT_DIR"] = str(repo_path)
+
+    try:
+        return subprocess.run(  # noqa: S603 - trusted hook script from known location
+            [str(hook_path), str(repo_path) if repo_path else "."],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            cwd=repo_path,
+            env=env,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        logging.warning("Learning hook timed out")
+        return None
+    except FileNotFoundError:
+        logging.debug("Learning hook not executable, skipping")
+        return None
+    except Exception as e:
+        logging.warning(f"Learning hook failed: {e}")
+        return None
+
+
+def _handle_learning_result(result: subprocess.CompletedProcess[str]) -> None:
+    """Handle the result of the learning hook execution.
+
+    Args:
+        result: The completed subprocess result.
+    """
+    if result.stderr:
+        for line in result.stderr.strip().split("\n"):
+            if line.strip():
+                print(line)
+
+    if result.returncode != 0:
+        logging.warning(f"Learning hook returned non-zero: {result.returncode}")
+
+
+def _run_learning_hook(repo_path: Path | None = None) -> bool:
+    """Run the plug-n-brain learning hook to extract patterns.
+
+    Args:
+        repo_path: Repository path for context collection.
+
+    Returns:
+        True if learning ran successfully (or was skipped gracefully), False on error.
+    """
+    if os.environ.get("SKIP_LEARNING") == "1":
+        logging.info("Learning skipped (SKIP_LEARNING=1)")
+        return True
+
+    hook_path = _find_learning_hook()
+    if not hook_path:
+        logging.debug("plug-n-brain learning hook not found, skipping")
+        return True
+
+    logging.info("Running learning extraction...")
+    result = _execute_learning_hook(hook_path, repo_path)
+    if result is not None:
+        _handle_learning_result(result)
+
+    return True  # Non-blocking - always return True
+
+
 def _print_session_summary(
     session_metadata: dict,
     todo_stats: dict,
@@ -575,6 +671,7 @@ def update_session_metadata(
     plan_file: Path,
     dry_run: bool = False,
     explicit_summary: str | None = None,
+    skip_learning: bool = False,
 ) -> dict:
     """Update plan frontmatter with session metadata.
 
@@ -582,6 +679,7 @@ def update_session_metadata(
         plan_file: Path to plan markdown file
         dry_run: If True, don't write changes (for testing)
         explicit_summary: If provided, use this summary instead of auto-generating
+        skip_learning: If True, skip the learning extraction hook
 
     Returns:
         Dictionary with session metadata
@@ -654,6 +752,10 @@ def update_session_metadata(
         dry_run,
     )
 
+    # Run learning extraction (non-blocking)
+    if not dry_run and not skip_learning:
+        _run_learning_hook(plan_file.parent)
+
     return {
         "status": "success",
         "session_metadata": session_metadata,
@@ -695,6 +797,11 @@ def main():
         action="store_true",
         help="Enable verbose logging",
     )
+    parser.add_argument(
+        "--skip-learning",
+        action="store_true",
+        help="Skip plug-n-brain learning extraction",
+    )
 
     args = parser.parse_args()
 
@@ -712,6 +819,7 @@ def main():
         plan_file,
         dry_run=args.dry_run,
         explicit_summary=args.summary,
+        skip_learning=args.skip_learning,
     )
 
     if result["status"] == "error":

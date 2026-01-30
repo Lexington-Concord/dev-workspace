@@ -18,12 +18,15 @@ import json
 import sys
 from pathlib import Path
 
+# Constants
+KEYWORD_PREVIEW_LIMIT = 5
+
 # Add lib directory to path for imports
 lib_dir = Path(__file__).parent
 if str(lib_dir) not in sys.path:
     sys.path.insert(0, str(lib_dir))
 
-from indexer import KnowledgeIndex
+from indexer import KnowledgeIndex  # noqa: E402 - import after sys.path modification
 
 
 def format_entry_full(entry: dict, index: int) -> str:
@@ -61,9 +64,9 @@ def format_entry_full(entry: dict, index: int) -> str:
     # Keywords preview
     keywords = entry.get("triggers", {}).get("keywords", [])
     if keywords:
-        preview = ", ".join(keywords[:5])
-        if len(keywords) > 5:
-            preview += f" (+{len(keywords) - 5} more)"
+        preview = ", ".join(keywords[:KEYWORD_PREVIEW_LIMIT])
+        if len(keywords) > KEYWORD_PREVIEW_LIMIT:
+            preview += f" (+{len(keywords) - KEYWORD_PREVIEW_LIMIT} more)"
         lines.append(f"   Keywords: {preview}")
 
     return "\n".join(lines)
@@ -90,7 +93,7 @@ def format_entry_compact(entry: dict) -> str:
     return f"[{priority}] {path}: {rule}"
 
 
-def run_query(
+def run_query(  # noqa: PLR0913, PLR0912, C901 - CLI function with many options
     query: str | None = None,
     keyword: str | None = None,
     file_pattern: str | None = None,

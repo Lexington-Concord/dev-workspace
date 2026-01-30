@@ -28,6 +28,9 @@ WEIGHT_RUFF_CODE = 2.5  # High weight for direct ruff code matches
 EXACT_KEYWORD_BONUS = 1.5  # Bonus for exact keyword match vs partial
 MULTIPLE_KEYWORD_BONUS = 0.3  # Bonus per additional keyword match
 
+# Ruff code category prefix length (e.g., "EM" from "EM101")
+RUFF_CODE_PREFIX_LEN = 2
+
 
 def score_file_pattern_match(
     entry_patterns: Sequence[str],
@@ -177,8 +180,8 @@ def score_ruff_code_match(
         return 1.0
 
     # Check for same category (e.g., "EM101" and "EM102" are related)
-    entry_categories = {code[:2] for code in entry_codes if len(code) >= 2}
-    target_categories = {code[:2] for code in target_codes if len(code) >= 2}
+    entry_categories = {code[:RUFF_CODE_PREFIX_LEN] for code in entry_codes if len(code) >= RUFF_CODE_PREFIX_LEN}
+    target_categories = {code[:RUFF_CODE_PREFIX_LEN] for code in target_codes if len(code) >= RUFF_CODE_PREFIX_LEN}
 
     if entry_categories & target_categories:
         return 0.5
@@ -250,7 +253,7 @@ def calculate_entry_score(
     return total * enforcement_multiplier
 
 
-def rank_entries(
+def rank_entries(  # noqa: PLR0913 - many optional scoring params for flexibility
     entries: Sequence[dict],
     target_path: str | None = None,
     query_keywords: Sequence[str] | None = None,

@@ -30,6 +30,19 @@ DEFAULT_CONFIDENCE = 0.85
 DEFAULT_ENFORCEMENT = "recommended"
 MIN_CONTENT_LENGTH = 30  # Minimum content length for an entry
 
+# Section parsing thresholds
+MIN_SECTION_CONTENT_LENGTH = 50  # Minimum length to process a section
+MAX_TOC_HEADER_COUNT = 3  # Skip sections with more headers than this (table of contents)
+MIN_CODE_BLOCKS_FOR_EXAMPLES = 2  # Need at least this many code blocks to infer examples
+MIN_RULE_LENGTH = 20  # Minimum length for a rule extraction
+MIN_RULE_NAME_LENGTH = 10  # Minimum length for bullet point rule names
+MIN_SCENARIO_ITEM_LENGTH = 15  # Minimum length for scenario items
+MIN_SECURITY_ITEM_LENGTH = 5  # Minimum length for security test items
+MIN_COVERAGE_ITEM_LENGTH = 10  # Minimum length for coverage requirement items
+MIN_CHECK_ITEM_LENGTH = 10  # Minimum length for check pattern items
+MIN_HEADER_LEVEL = 2  # Minimum header level to create entries from
+ID_PATH_PARTS_MIN = 2  # Minimum parts for category extraction from ID
+
 # Ruff code pattern - matches codes like ANN401, EM101, PLR2004
 RUFF_CODE_PATTERN = re.compile(r"\b([A-Z]{1,3}\d{3,4})\b")
 
@@ -348,35 +361,27 @@ def extract_reasoning(content: str) -> str:
     return ""
 
 
-def create_entry_from_section(
-    section: Section,
-    category: str,
-) -> KnowledgeEntry | None:
-    """Create a knowledge entry from a parsed section."""
-    # Skip sections that are just headers or too short
-    if len(section.content) < 50:
-        return None
+def _extract_code_examples(section: Section) -> tuple[str, str]:
+    """Extract wrong and correct code examples from a section.
 
-    # Skip table-of-contents style sections
-    if section.content.count("##") > 3:
-        return None
+    Args:
+        section: The parsed section.
 
-    # Generate ID
-    entry_id = f"python/{slugify(category)}/{slugify(section.title)}"
-
-    # Extract wrong and correct examples
+    Returns:
+        Tuple of (wrong_example, correct_example).
+    """
     wrong_example = ""
     correct_example = ""
 
+    # First try classified blocks
     for block in section.code_blocks:
         if block.is_wrong and not wrong_example:
             wrong_example = block.code
         elif block.is_correct and not correct_example:
             correct_example = block.code
 
-    # If no classified blocks, try to use first two blocks
-    if not wrong_example and not correct_example and len(section.code_blocks) >= 2:
-        # Check for WRONG/CORRECT in surrounding text
+    # If no classified blocks, try to infer from context
+    if not wrong_example and not correct_example and len(section.code_blocks) >= MIN_CODE_BLOCKS_FOR_EXAMPLES:
         content_lower = section.content.lower()
         if "wrong" in content_lower or "bad" in content_lower:
             wrong_example = section.code_blocks[0].code
@@ -387,42 +392,61 @@ def create_entry_from_section(
                 else section.code_blocks[0].code
             )
 
-    # Extract rule text (first paragraph or bold text)
+    return wrong_example, correct_example
+
+
+def _extract_rule_text(section: Section) -> str:
+    """Extract the rule text from a section.
+
+    Args:
+        section: The parsed section.
+
+    Returns:
+        Rule text string.
+    """
     rule_patterns = [
         r"\*\*([^*]+)\*\*",  # Bold text
         r"^([^#\n*`-][^\n]+)",  # First non-special line
     ]
 
-    rule = section.title
     for pattern in rule_patterns:
         match = re.search(pattern, section.content)
         if match:
             potential_rule = match.group(1).strip()
-            if len(potential_rule) > 20:
-                rule = potential_rule
-                break
+            if len(potential_rule) > MIN_RULE_LENGTH:
+                return potential_rule
 
-    # Extract other fields
-    keywords = extract_keywords(section.content)
-    contexts = extract_contexts(section.title, section.content)
-    reasoning = extract_reasoning(section.content)
-    priority = determine_priority(section.title, section.content)
-    enforcement = determine_enforcement(section.title, section.content)
+    return section.title
 
-    # Add ruff codes from section
-    ruff_codes = section.ruff_codes
+
+def create_entry_from_section(
+    section: Section,
+    category: str,
+) -> KnowledgeEntry | None:
+    """Create a knowledge entry from a parsed section."""
+    # Skip sections that are just headers or too short
+    if len(section.content) < MIN_SECTION_CONTENT_LENGTH:
+        return None
+
+    # Skip table-of-contents style sections
+    if section.content.count("##") > MAX_TOC_HEADER_COUNT:
+        return None
+
+    entry_id = f"python/{slugify(category)}/{slugify(section.title)}"
+    wrong_example, correct_example = _extract_code_examples(section)
+    rule = _extract_rule_text(section)
 
     return KnowledgeEntry(
         id=entry_id,
         rule=rule,
-        reasoning=reasoning,
+        reasoning=extract_reasoning(section.content),
         wrong_example=wrong_example,
         correct_example=correct_example,
-        keywords=keywords,
-        contexts=contexts,
-        priority=priority,
-        enforcement=enforcement,
-        ruff_codes=ruff_codes,
+        keywords=extract_keywords(section.content),
+        contexts=extract_contexts(section.title, section.content),
+        priority=determine_priority(section.title, section.content),
+        enforcement=determine_enforcement(section.title, section.content),
+        ruff_codes=section.ruff_codes,
     )
 
 
@@ -435,7 +459,7 @@ def extract_bullet_rules(content: str, category: str, parent_title: str) -> list
         rule_detail = match.group(2).strip()
 
         # Skip if too short
-        if len(rule_name) < 10:
+        if len(rule_name) < MIN_RULE_NAME_LENGTH:
             continue
 
         entry_id = f"python/{slugify(category)}/{slugify(parent_title)}-{slugify(rule_name)}"
@@ -460,12 +484,14 @@ def extract_bullet_rules(content: str, category: str, parent_title: str) -> list
     return entries
 
 
-def extract_red_flag_entries(content: str, category: str, parent_title: str) -> list[KnowledgeEntry]:
+def extract_red_flag_entries(content: str, category: str, parent_title: str) -> list[KnowledgeEntry]:  # noqa: ARG001
     """Extract individual red flags as separate entries."""
     entries: list[KnowledgeEntry] = []
 
     # Pattern for red flag items: - Custom X, - Premature Y, etc.
-    red_flag_pattern = re.compile(r"^-\s+(Custom|Premature|Adding|Creating|Using|Making|Building)\s+(.+)$", re.MULTILINE)
+    red_flag_pattern = re.compile(
+        r"^-\s+(Custom|Premature|Adding|Creating|Using|Making|Building)\s+(.+)$", re.MULTILINE
+    )
 
     for match in red_flag_pattern.finditer(content):
         action = match.group(1)
@@ -491,14 +517,18 @@ def extract_red_flag_entries(content: str, category: str, parent_title: str) -> 
     return entries
 
 
-def extract_scenario_entries(content: str, category: str, parent_title: str) -> list[KnowledgeEntry]:
+def extract_scenario_entries(content: str, category: str, parent_title: str) -> list[KnowledgeEntry]:  # noqa: ARG001
     """Extract scenario-specific entries (Valid/Invalid use cases, etc.)."""
     entries: list[KnowledgeEntry] = []
 
     # Pattern for scenario lists
     scenario_patterns = [
         (r"\*\*Valid use cases:\*\*\s*\n((?:-\s+[^\n]+\n?)+)", "valid-use-case", "Valid use case"),
-        (r"\*\*Invalid use cases:\*\*\s*\n((?:-\s+[^\n]+\n?)+)", "invalid-use-case", "Invalid use case (anti-pattern)"),
+        (
+            r"\*\*Invalid use cases:\*\*\s*\n((?:-\s+[^\n]+\n?)+)",
+            "invalid-use-case",
+            "Invalid use case (anti-pattern)",
+        ),
         (r"\*\*Common valid use cases:\*\*\s*\n((?:-\s+[^\n]+\n?)+)", "valid-use-case", "Valid use case"),
     ]
 
@@ -508,9 +538,9 @@ def extract_scenario_entries(content: str, category: str, parent_title: str) -> 
             items_text = match.group(1)
             items = re.findall(r"-\s+([^\n]+)", items_text)
 
-            for item in items:
-                item = item.strip()
-                if len(item) < 15:
+            for raw_item in items:
+                item = raw_item.strip()
+                if len(item) < MIN_SCENARIO_ITEM_LENGTH:
                     continue
 
                 entry_id = f"python/{slugify(category)}/{id_prefix}-{slugify(item[:40])}"
@@ -561,9 +591,9 @@ def extract_security_test_entries(content: str, category: str) -> list[Knowledge
         entries.append(entry)
 
         # Also create individual entries for each test case type
-        for item in items:
-            item = item.strip()
-            if len(item) < 5:
+        for raw_item in items:
+            item = raw_item.strip()
+            if len(item) < MIN_SECURITY_ITEM_LENGTH:
                 continue
 
             sub_entry_id = f"python/{slugify(category)}/security-test-case-{slugify(item[:40])}"
@@ -598,7 +628,7 @@ def extract_coverage_requirement_entries(content: str, category: str) -> list[Kn
         entry_id = f"python/{slugify(category)}/coverage-{slugify(layer_name)}"
 
         items = re.findall(r"-\s+([^\n]+)", items_text)
-        requirements = [item.strip() for item in items if len(item.strip()) > 10]
+        requirements = [item.strip() for item in items if len(item.strip()) > MIN_COVERAGE_ITEM_LENGTH]
 
         entry = KnowledgeEntry(
             id=entry_id,
@@ -626,7 +656,7 @@ def extract_coverage_requirement_entries(content: str, category: str) -> list[Kn
     return entries
 
 
-def extract_check_pattern_entries(content: str, category: str, parent_title: str) -> list[KnowledgeEntry]:
+def extract_check_pattern_entries(content: str, category: str) -> list[KnowledgeEntry]:
     """Extract 'Check these sources first' and similar checklist patterns."""
     entries: list[KnowledgeEntry] = []
 
@@ -640,9 +670,9 @@ def extract_check_pattern_entries(content: str, category: str, parent_title: str
         items_text = match.group(1)
         items = re.findall(r"\d+\.\s+([^\n]+)", items_text)
 
-        for i, item in enumerate(items, 1):
-            item = item.strip()
-            if len(item) < 10:
+        for i, raw_item in enumerate(items, 1):
+            item = raw_item.strip()
+            if len(item) < MIN_CHECK_ITEM_LENGTH:
                 continue
 
             entry_id = f"python/{slugify(category)}/check-source-{i}-{slugify(item[:30])}"
@@ -685,7 +715,7 @@ def parse_markdown_to_entries(content: str) -> list[KnowledgeEntry]:
             continue
 
         # Create entries for level 2-4 headers with content
-        if section.level >= 2:
+        if section.level >= MIN_HEADER_LEVEL:
             entry = create_entry_from_section(section, current_category)
             if entry and entry.id not in seen_ids:
                 entries.append(entry)
@@ -727,7 +757,7 @@ def parse_markdown_to_entries(content: str) -> list[KnowledgeEntry]:
             # Extract check source patterns
             if "check these" in section.content.lower():
                 check_entries = extract_check_pattern_entries(
-                    section.content, current_category, section.title
+                    section.content, current_category
                 )
                 add_entries_if_unique(entries, check_entries, seen_ids)
 
@@ -743,10 +773,7 @@ def group_entries_by_category(
     for entry in entries:
         # Extract category from ID: python/category/rule-name
         parts = entry.id.split("/")
-        if len(parts) >= 2:
-            category = parts[1]
-        else:
-            category = "general"
+        category = parts[1] if len(parts) >= ID_PATH_PARTS_MIN else "general"
 
         if category not in groups:
             groups[category] = []

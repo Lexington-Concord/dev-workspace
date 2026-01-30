@@ -8,11 +8,14 @@ from session context. Uses qwen2.5:32b by default for best reasoning.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+import httpx
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -21,10 +24,8 @@ if TYPE_CHECKING:
 _CONFIG_PATH = Path(__file__).parent.parent / "config" / "settings.json"
 _CONFIG: dict = {}
 if _CONFIG_PATH.exists():
-    try:
+    with contextlib.suppress(json.JSONDecodeError, OSError):
         _CONFIG = json.loads(_CONFIG_PATH.read_text())
-    except (json.JSONDecodeError, OSError):
-        pass
 
 # Configuration constants (env var > config file > default)
 _ollama_config = _CONFIG.get("ollama", {})
@@ -73,8 +74,6 @@ class OllamaClient:
 
     async def __aenter__(self) -> OllamaClient:
         """Enter async context manager."""
-        import httpx
-
         self._client = httpx.AsyncClient(timeout=GENERATE_TIMEOUT)
         return self
 
@@ -97,17 +96,16 @@ class OllamaClient:
         Returns:
             True if Ollama is available, False otherwise.
         """
-        import httpx
-
         client = self._get_client()
         try:
             response = await client.get(
                 f"{self.endpoint}/api/tags",
                 timeout=HEALTH_CHECK_TIMEOUT,
             )
-            return response.status_code == HTTP_OK
         except httpx.RequestError:
             return False
+        else:
+            return response.status_code == HTTP_OK
 
     async def model_exists(self) -> bool:
         """Check if the configured model is available.
@@ -115,8 +113,6 @@ class OllamaClient:
         Returns:
             True if model exists, False otherwise.
         """
-        import httpx
-
         client = self._get_client()
         try:
             response = await client.get(
@@ -152,8 +148,6 @@ class OllamaClient:
             OllamaConnectionError: If connection to Ollama fails.
             OllamaGenerationError: If generation fails.
         """
-        import httpx
-
         client = self._get_client()
 
         payload: dict[str, object] = {
@@ -212,8 +206,6 @@ class OllamaClient:
             OllamaConnectionError: If connection to Ollama fails.
             OllamaGenerationError: If generation fails.
         """
-        import httpx
-
         client = self._get_client()
 
         payload: dict[str, object] = {
@@ -304,8 +296,6 @@ async def check_ollama_available(
     Returns:
         Tuple of (available, status_message).
     """
-    import httpx
-
     try:
         async with httpx.AsyncClient(timeout=HEALTH_CHECK_TIMEOUT) as client:
             # Check server

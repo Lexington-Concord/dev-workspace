@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,12 +18,21 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-from .ollama_client import OllamaClient, OllamaError, check_ollama_available
-from .session_collector import (
-    SessionContext,
-    collect_session_context,
-    format_context_for_extraction,
-)
+# Support both relative imports (when used as package) and absolute (when lib is on sys.path)
+try:
+    from .ollama_client import OllamaClient, OllamaError, check_ollama_available
+    from .session_collector import (
+        SessionContext,
+        collect_session_context,
+        format_context_for_extraction,
+    )
+except ImportError:
+    from ollama_client import OllamaClient, OllamaError, check_ollama_available
+    from session_collector import (
+        SessionContext,
+        collect_session_context,
+        format_context_for_extraction,
+    )
 
 # Default paths (relative to plug-n-brain root)
 DEFAULT_PROMPT_PATH = Path(__file__).parent.parent / "config" / "extraction-prompt.txt"
@@ -119,6 +129,18 @@ def _is_valid_entry(entry: dict) -> bool:
         return False
 
     # Validate metadata types and ranges
+    return _validate_metadata(metadata)
+
+
+def _validate_metadata(metadata: dict) -> bool:
+    """Validate metadata types and ranges.
+
+    Args:
+        metadata: Metadata dict from entry.
+
+    Returns:
+        True if valid, False otherwise.
+    """
     if not isinstance(metadata.get("priority"), int):
         return False
     if not PRIORITY_MIN <= metadata["priority"] <= PRIORITY_MAX:
@@ -225,7 +247,7 @@ def save_pending_entries(
     return output_path
 
 
-async def run_learning_pipeline(
+async def run_learning_pipeline(  # noqa: PLR0913 - many optional params for flexibility
     repo_path: Path | str | None = None,
     prompt_path: Path | None = None,
     learning_dir: Path | None = None,
@@ -318,25 +340,23 @@ def format_extraction_summary(entries: Sequence[dict]) -> str:
 
 def run_sync() -> None:
     """Run learning pipeline synchronously (for CLI/hook use)."""
-    import sys
 
     async def main() -> int:
         try:
             output_path, entries = await run_learning_pipeline()
-
-            if output_path:
-                print(format_extraction_summary(entries), file=sys.stderr)
-                print(f"\nSaved to: {output_path}", file=sys.stderr)
-                return 0
-            print("No patterns extracted.", file=sys.stderr)
-            return 0
-
         except NoActivityError as e:
             print(f"Skipping learning: {e}", file=sys.stderr)
             return 0
         except LearningError as e:
             print(f"Learning failed: {e}", file=sys.stderr)
             return 1
+        else:
+            if output_path:
+                print(format_extraction_summary(entries), file=sys.stderr)
+                print(f"\nSaved to: {output_path}", file=sys.stderr)
+                return 0
+            print("No patterns extracted.", file=sys.stderr)
+            return 0
 
     sys.exit(asyncio.run(main()))
 
