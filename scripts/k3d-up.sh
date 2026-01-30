@@ -4,6 +4,22 @@ set -euo pipefail
 cluster_name="${CLUSTER_NAME:-meta-workspace}"
 namespace="${NAMESPACE:-warren-enterprises-ltd}"
 
+# Validate names (RFC 1123 DNS label: lowercase alphanumeric and hyphens only)
+validate_k8s_name() {
+  local name="$1"
+  local type="$2"
+  if [[ ! "$name" =~ ^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$ ]]; then
+    echo "ERROR: Invalid ${type} '${name}'" >&2
+    echo "  Must contain only lowercase letters, numbers, and hyphens." >&2
+    echo "  Must start and end with alphanumeric character." >&2
+    echo "  Cannot contain dots (common mistake with domain names)." >&2
+    exit 1
+  fi
+}
+
+validate_k8s_name "$cluster_name" "cluster name"
+validate_k8s_name "$namespace" "namespace"
+
 if ! command -v k3d >/dev/null 2>&1; then
   echo "k3d is required but not installed." >&2
   exit 1

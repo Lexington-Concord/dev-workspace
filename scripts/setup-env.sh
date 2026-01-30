@@ -24,6 +24,27 @@ CLUSTER_NAME="${CLUSTER_NAME:-$PROJECT_NAME}"
 read -p "Namespace [${PROJECT_NAME}]: " NAMESPACE
 NAMESPACE="${NAMESPACE:-$PROJECT_NAME}"
 
+# Validate namespace (RFC 1123 DNS label: lowercase alphanumeric and hyphens only)
+if [[ ! "$NAMESPACE" =~ ^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$ ]]; then
+  echo ""
+  echo "ERROR: Invalid namespace '${NAMESPACE}'"
+  echo "  Kubernetes namespaces must:"
+  echo "    - Contain only lowercase letters, numbers, and hyphens"
+  echo "    - Start and end with alphanumeric character"
+  echo "    - NOT contain dots (common mistake)"
+  echo ""
+  echo "  Examples: my-project, app123, dev"
+  exit 1
+fi
+
+# Same validation for cluster name
+if [[ ! "$CLUSTER_NAME" =~ ^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$ ]]; then
+  echo ""
+  echo "ERROR: Invalid cluster name '${CLUSTER_NAME}'"
+  echo "  Cluster names follow the same rules as namespaces."
+  exit 1
+fi
+
 read -p "Root domain [${PROJECT_NAME}.local]: " ROOT_DOMAIN
 ROOT_DOMAIN="${ROOT_DOMAIN:-${PROJECT_NAME}.local}"
 
