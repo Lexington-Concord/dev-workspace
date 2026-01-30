@@ -18,11 +18,24 @@ if kubectl get secret "$SECRET_NAME" -n "$NAMESPACE" &>/dev/null; then
   exit 0
 fi
 
-# Check if certificates exist
+# Generate certificates if they don't exist
 if ! [ -f "$CERT_DIR/${ROOT_DOMAIN}+1.pem" ]; then
-  echo "ERROR: Certificate not found at $CERT_DIR/${ROOT_DOMAIN}+1.pem"
-  echo "Run: cd $CERT_DIR && mkcert '${ROOT_DOMAIN}' '*.${ROOT_DOMAIN}'"
-  exit 1
+  echo "Generating TLS certificates for ${ROOT_DOMAIN}..."
+
+  # Check if mkcert is installed
+  if ! command -v mkcert &>/dev/null; then
+    echo "ERROR: mkcert is not installed"
+    echo "Install it: https://github.com/FiloSottile/mkcert#installation"
+    exit 1
+  fi
+
+  # Create certs directory if needed
+  mkdir -p "$CERT_DIR"
+
+  # Generate certs
+  (cd "$CERT_DIR" && mkcert "${ROOT_DOMAIN}" "*.${ROOT_DOMAIN}")
+
+  echo "✓ Generated TLS certificates"
 fi
 
 # Create secret
