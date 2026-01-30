@@ -33,6 +33,39 @@ See [react-template.md](./react-template.md) for full command reference.
 
 ## Shared Infrastructure
 
+### Service Management
+
+Services are defined in `services.yaml` and deployed dynamically via `scripts/deploy-services.sh`.
+
+**List services:**
+```bash
+./scripts/list-services.sh           # Human-readable table
+./scripts/list-services.sh --json    # JSON output
+./scripts/list-services.sh --enabled # Only enabled services
+devspace run list-services           # Via DevSpace
+```
+
+**Add a new service:**
+```bash
+./scripts/add-service.sh user-service backend --port 8001
+./scripts/add-service.sh admin-ui frontend --port 5174
+devspace run add-service -- billing-service backend --port 8002
+```
+
+**Enable/disable services:** Edit `services.yaml` and set `enabled: true/false`
+
+**Service registry structure:**
+```yaml
+services:
+  backend-template:
+    path: ./fastapi-template
+    type: backend
+    hostname: api              # → api.${ROOT_DOMAIN}
+    dev_port: 8000
+    database: app
+    enabled: true
+```
+
 ### Development Environment (Devspace)
 
 ### Starting/Stopping
@@ -337,7 +370,7 @@ EOF
 
 ---
 
-**Last Updated**: 2026-01-25
+**Last Updated**: 2026-01-30
 **Maintainer**: Matthew / workspace-template team
 
 *Update this file when adding new workspace-level commands or skills.*

@@ -259,14 +259,22 @@ workspace-template/
 │       ├── template-database-schema.md
 │       ├── template-architecture.md
 │       └── template-common-mistakes.md
+├── services.yaml            # Service registry for orchestration
+├── services/                # Generated services directory
+│   └── (generated via ./scripts/add-service.sh)
+├── scripts/
+│   ├── add-service.sh       # Generate + register service from template
+│   ├── list-services.sh     # List registered services
+│   ├── deploy-services.sh   # Deploy all enabled services
+│   └── ...
 ├── CLAUDE.md                # Core Claude Code config
 ├── PYTHON-PATTERNS.md       # Python coding standards
 ├── WORKSPACE-PATTERNS.md    # Multi-repo patterns
 ├── ROADMAP.md               # Phase 1-9 implementation plan
 ├── specs/
 │   └── openapi.json         # Shared OpenAPI spec (exported by backend)
-├── fastapi-template/        # Git submodule (Python backend)
-└── react-template/          # Git submodule (React frontend)
+├── fastapi-template/        # Git submodule (Python backend template)
+└── react-template/          # Git submodule (React frontend template)
 ```
 
 ### Layer Responsibilities
@@ -444,7 +452,7 @@ Not applicable (configuration repository).
 
 ---
 
-**Last Updated**: 2026-01-25
+**Last Updated**: 2026-01-30
 **Maintainer**: Matthew / workspace-template team
 
 *Update this file when:*

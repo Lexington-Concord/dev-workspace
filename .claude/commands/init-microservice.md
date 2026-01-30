@@ -23,16 +23,29 @@ Create a new microservice with Claude Code configuration, memory templates, and 
 
 ## When to Use
 
-- Starting a new FastAPI microservice
-- Need standardized project structure
+- Starting a new FastAPI microservice as **standalone repo** (sibling to workspace-template)
+- Need standardized project structure with symlinks to shared config
 - Want Claude Code configuration pre-configured
 - Need memory system set up from start
 
 ## When NOT to Use
 
+- **Service inside meta-work** → Use `./scripts/add-service.sh` instead (see below)
 - Adding Claude config to existing service → Manually copy `.claude/` structure
 - Non-Python services → Adapt manually, templates are Python-focused
 - Don't want git initialization → Use manual setup instead
+
+## Alternative: Services Inside meta-work
+
+For services that should be orchestrated by meta-work (share infrastructure, run together):
+
+```bash
+cd /home/matthew/workspace/meta-work
+./scripts/add-service.sh user-service backend --port 8001
+```
+
+This creates the service in `services/user-service/` and registers it in `services.yaml`.
+See CLAUDE.md "Multi-Service Architecture" section for details.
 
 ## What It Does
 
