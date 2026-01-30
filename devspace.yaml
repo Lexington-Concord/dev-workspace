@@ -101,10 +101,11 @@ pipelines:
       done
       # Ensure namespace exists
       kubectl create namespace "${NAMESPACE}" 2>/dev/null || true
-      # Generate DB credentials if needed (idempotent)
+      # Generate secrets if needed (idempotent)
       bash scripts/ensure-db-secret.sh
       bash scripts/ensure-kratos-secret.sh
       bash scripts/ensure-oathkeeper-jwt-keys.sh
+      bash scripts/ensure-tls-secret.sh
       create_deployments --all
       run_dependencies --all
   dev:
@@ -121,10 +122,11 @@ pipelines:
       done
       # Ensure namespace exists
       kubectl create namespace "${NAMESPACE}" 2>/dev/null || true
-      # Generate DB credentials if needed (idempotent)
+      # Generate secrets if needed (idempotent)
       bash scripts/ensure-db-secret.sh
       bash scripts/ensure-kratos-secret.sh
       bash scripts/ensure-oathkeeper-jwt-keys.sh
+      bash scripts/ensure-tls-secret.sh
       create_deployments --all
       run_dependencies --all
       start_dev --all
@@ -149,6 +151,7 @@ pipelines:
       bash scripts/ensure-db-secret.sh
       bash scripts/ensure-kratos-secret.sh
       bash scripts/ensure-oathkeeper-jwt-keys.sh
+      bash scripts/ensure-tls-secret.sh
       create_deployments --all
       run_dependencies --all
 
@@ -210,8 +213,12 @@ dev:
 hooks:
   - events: ["after:build"]
     command: |-
-      k3d image import ${runtime.images.backend.image}:${runtime.images.backend.tag} -c ${CLUSTER_NAME}
-      k3d image import ${runtime.images.frontend.image}:${runtime.images.frontend.tag} -c ${CLUSTER_NAME}
+      if k3d cluster list | grep -q "^${CLUSTER_NAME} "; then
+        k3d image import ${runtime.images.backend.image}:${runtime.images.backend.tag} -c ${CLUSTER_NAME}
+        k3d image import ${runtime.images.frontend.image}:${runtime.images.frontend.tag} -c ${CLUSTER_NAME}
+      else
+        echo "Skipping image import - cluster ${CLUSTER_NAME} not found (will import during deployment)"
+      fi
 
 commands:
   backend-only:
@@ -234,11 +241,23 @@ commands:
     args:
       - -c
       - |
+        # Generate .env if missing (interactive prompts)
+        bash scripts/setup-env.sh
+
+        # Load .env if it exists
+        if [ -f .env ]; then
+          set -a; source .env; set +a
+        fi
+
         # Create cluster and namespace
         bash scripts/k3d-up.sh
+
         # Tell DevSpace which namespace to use
         devspace use namespace "${NAMESPACE:-warren-enterprises-ltd}"
-        echo "✓ Cluster and namespace initialized. Run 'devspace dev' to start services."
+
+        echo ""
+        echo "✓ Cluster '${CLUSTER_NAME:-meta-workspace}' initialized"
+        echo "  Run 'devspace dev' to start services."
   build-prod:
     description: "Build production Docker images for both services"
     command: bash

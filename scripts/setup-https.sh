@@ -36,7 +36,7 @@ fi
 
 # 4. Create TLS secret
 echo "[4/7] Creating TLS secret..."
-"$SCRIPT_DIR/create-tls-secret.sh"
+"$SCRIPT_DIR/ensure-tls-secret.sh"
 
 # 5. Update /etc/hosts
 echo "[5/7] Updating /etc/hosts..."
