@@ -13,11 +13,12 @@ if ! k3d cluster list | grep -q "^${cluster_name}\\b"; then
   echo "Creating k3d cluster: ${cluster_name}"
   # Port mappings for HTTPS access via localhost
   # Note: No registry - DevSpace handles image building and loading
+  # Map host 8080->80 and 8443->443 to avoid conflicts with host services (e.g., traefik)
   k3d cluster create "${cluster_name}" \
     --agents 2 \
     --servers 1 \
-    -p "80:80@loadbalancer" \
-    -p "443:443@loadbalancer"
+    -p "8080:80@loadbalancer" \
+    -p "8443:443@loadbalancer"
 fi
 
 # Wait for cluster to be ready
