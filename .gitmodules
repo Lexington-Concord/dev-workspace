@@ -8,3 +8,9 @@
 [submodule "global-claude/plans"]
 	path = global-claude/plans
 	url = file:///home/matthew/.claude/plans.git
+[submodule "services/map-api"]
+	path = services/map-api
+	url = ./services/map-api
+[submodule "services/map-webui"]
+	path = services/map-webui
+	url = ./services/map-webui

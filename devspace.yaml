@@ -209,6 +209,23 @@ commands:
         echo "Building frontend production image..."
         docker build -f react-template/docker/Dockerfile --target prod -t ${FRONTEND_IMAGE}:prod react-template/
         echo "Production images built successfully"
+  alembic-revision:
+    description: "Generate an Alembic migration (usage: devspace run alembic-revision -- 'message')"
+    command: bash
+    args:
+      - -c
+      - |
+        MESSAGE="${@}"
+        if [ -z "$MESSAGE" ]; then
+          echo "Usage: devspace run alembic-revision -- 'your message'" >&2
+          exit 1
+        fi
+        echo "Generating migration: $MESSAGE"
+        devspace enter \
+          --container api \
+          --namespace "${NAMESPACE}" \
+          --label-selector "app.kubernetes.io/component=map-api" \
+          -- uv run alembic revision --autogenerate -m "$MESSAGE"
   alembic-upgrade:
     description: "Run Alembic migrations in the backend"
     command: bash
@@ -218,8 +235,8 @@ commands:
         devspace enter \
           --container api \
           --namespace "${NAMESPACE}" \
-          --label-selector "app.kubernetes.io/name=devspace-app" \
-          -- sh -lc 'export DATABASE_URL="postgresql+asyncpg://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres.${NAMESPACE}.svc.cluster.local:5432/$POSTGRES_DB" && uv run alembic upgrade head'
+          --label-selector "app.kubernetes.io/component=map-api" \
+          -- sh -lc 'uv run alembic upgrade head'
   k3d-down:
     description: "Delete the local k3d cluster and clear all caches"
     command: bash
