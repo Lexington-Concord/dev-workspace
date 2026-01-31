@@ -93,7 +93,14 @@ services:
 
 ### Alembic Migration Workflow (Interactive) ⭐
 
-**Generating migrations requires an interactive process** because files are synced between local and container:
+**Preferred: Use Claude Code skills** (requires DevSpace running with MCP):
+```bash
+/alembic-revision "Add user email column"   # Generate migration via MCP ⭐
+/alembic-upgrade                            # Apply pending migrations
+/alembic-history                            # Show migration history
+```
+
+**Manual fallback** (when MCP unavailable):
 
 1. **Start dev environment** (keep terminal open):
    ```bash
@@ -370,7 +377,7 @@ EOF
 
 ---
 
-**Last Updated**: 2026-01-30
+**Last Updated**: 2026-01-31
 **Maintainer**: Matthew / workspace-template team
 
 *Update this file when adding new workspace-level commands or skills.*
