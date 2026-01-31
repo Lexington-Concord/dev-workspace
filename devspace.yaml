@@ -224,7 +224,7 @@ commands:
         devspace enter \
           --container api \
           --namespace "${NAMESPACE}" \
-          --label-selector "app.kubernetes.io/component=map-api" \
+          --label-selector "app.kubernetes.io/component=backend-template" \
           -- uv run alembic revision --autogenerate -m "$MESSAGE"
   alembic-upgrade:
     description: "Run Alembic migrations in the backend"
@@ -235,7 +235,7 @@ commands:
         devspace enter \
           --container api \
           --namespace "${NAMESPACE}" \
-          --label-selector "app.kubernetes.io/component=map-api" \
+          --label-selector "app.kubernetes.io/component=backend-template" \
           -- sh -lc 'uv run alembic upgrade head'
   k3d-down:
     description: "Delete the local k3d cluster and clear all caches"

@@ -8,6 +8,10 @@ specs
 # Auto-generated DevSpace config (from services.yaml)
 services-generated.yaml
 
+# Generated services (created via add-service.sh)
+services/*
+!services/.gitkeep
+
 # Environment (project-specific)
 .env
 .env.local
