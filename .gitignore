@@ -5,6 +5,9 @@
 .handoffs
 specs
 
+# Auto-generated DevSpace config (from services.yaml)
+services-generated.yaml
+
 # Environment (project-specific)
 .env
 .env.local
