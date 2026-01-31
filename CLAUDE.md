@@ -6,8 +6,95 @@ Configuration for working with Claude Code AI assistant.
 
 **For workspace organization and development workflows, see [WORKSPACE-PATTERNS.md](WORKSPACE-PATTERNS.md)**
 
+**For template interface specifications, see [docs/TEMPLATE_INTERFACE.md](docs/TEMPLATE_INTERFACE.md)**
+
 ---
 
+# Template Philosophy
+
+meta-work is the **canonical template source**. All implementations (like lgbtqplus.map) inherit from it.
+
+## Core Principles
+
+1. **Templates are generic**: Use `backend-template`, `frontend-template` naming, not implementation-specific names
+2. **Implementations inherit**: Downstream projects copy templates via Copier, then customize
+3. **Improvements flow both ways**:
+   - **Downstream**: Template improvements → implementations via `copier update`
+   - **Upstream**: Architectural improvements → contributed back to templates (manual PR)
+
+## Service Onboarding
+
+Use `/init-microservice` to create new services:
+
+```bash
+# Interactive mode
+/init-microservice
+
+# With arguments
+/init-microservice user-service --type backend --port 8001
+```
+
+The skill:
+1. Validates service name (RFC 1123 DNS label)
+2. Generates service from template via Copier
+3. Registers in services.yaml with `enabled: true`
+4. Regenerates DevSpace config automatically
+5. Service is immediately available with `devspace dev`
+
+## Template Types
+
+| Type | Template | Status | Database |
+|------|----------|--------|----------|
+| `backend` | `./fastapi-template` | ✅ Implemented | Yes |
+| `frontend` | `./react-template` | ✅ Implemented | No |
+| `worker` | `./worker-template` | 📋 Planned | Optional |
+| `library` | `./library-template` | 📋 Planned | No |
+| `cli` | `./cli-template` | 📋 Planned | No |
+| `mobile` | `./mobile-template` | 📋 Planned | No |
+
+## Creating an Implementation
+
+To create a new implementation project from meta-work:
+
+1. **Fork or clone meta-work** for your project
+2. **Create services** with `/init-microservice`:
+   ```bash
+   /init-microservice map-api --type backend --port 8001
+   /init-microservice map-webui --type frontend --port 5174
+   ```
+3. **Customize service code** for your domain
+4. **Disable templates** if not needed:
+   ```yaml
+   # services.yaml
+   backend-template:
+     enabled: false
+   frontend-template:
+     enabled: false
+   ```
+
+## Upstream Sync (Pulling Template Updates)
+
+To pull template improvements into your services:
+
+```bash
+cd services/user-service
+
+# Preview changes
+copier update --pretend
+
+# Apply updates (interactive merge)
+copier update
+
+# Review and resolve conflicts
+git diff
+```
+
+**When to sync:**
+- After significant template improvements
+- When security updates are released
+- Before major feature work
+
+---
 
 # DevSpace Configuration Architecture
 
@@ -120,12 +207,24 @@ services:
 ```
 
 **Adding a new service:**
-```bash
-./scripts/add-service.sh user-service backend --port 8001
-# 1. Generates services/user-service/ from fastapi-template via Copier
-# 2. Adds entry to services.yaml
-# 3. Prints next steps
 
+Use the `/init-microservice` skill (recommended) or the script directly:
+
+```bash
+# Via Claude skill (recommended)
+/init-microservice user-service --type backend --port 8001
+
+# Or via script directly
+./scripts/add-service.sh user-service backend --port 8001
+```
+
+Both methods:
+1. Generate `services/user-service/` from template via Copier
+2. Add entry to services.yaml
+3. Regenerate DevSpace config (services-generated.yaml)
+4. Make service available immediately
+
+```bash
 devspace dev  # Now includes user-service
 ```
 
@@ -1089,6 +1188,108 @@ When agents are escalated:
 **Check-in format:**
 
 > "Background agent investigating [issue] has completed. Findings: [summary]"
+
+---
+
+# Troubleshooting
+
+## Service Onboarding Issues
+
+### Service not appearing in `devspace dev`
+
+**Problem**: Created a service but it doesn't start with `devspace dev`.
+
+**Solution**:
+1. Check services.yaml has `enabled: true`:
+   ```bash
+   yq '.services["<name>"].enabled' services.yaml
+   ```
+2. Regenerate DevSpace config:
+   ```bash
+   ./scripts/generate-service-config.sh
+   ```
+3. Verify services-generated.yaml includes service:
+   ```bash
+   grep "<name>" services-generated.yaml
+   ```
+4. Restart DevSpace:
+   ```bash
+   devspace purge && devspace dev
+   ```
+
+### Database not created for backend service
+
+**Problem**: Backend service can't connect to database.
+
+**Solution**:
+1. Ensure postgres is running: `devspace list`
+2. Create database:
+   ```bash
+   kubectl exec -it postgres -- createdb <database_name>
+   ```
+3. Run migrations:
+   ```bash
+   devspace run alembic-upgrade
+   ```
+
+### Port conflict when adding service
+
+**Problem**: Port already in use by another service.
+
+**Solution**:
+1. Let script auto-assign (omit `--port`):
+   ```bash
+   ./scripts/add-service.sh user-service backend
+   ```
+2. Or check used ports:
+   ```bash
+   yq '.services[].dev_port' services.yaml
+   ```
+
+### Service validation fails
+
+**Problem**: `validate-service.sh` reports errors.
+
+**Solution**:
+1. Read the error output carefully
+2. Common fixes:
+   - Missing Dockerfile: Check template generated correctly
+   - Missing services.yaml entry: Re-run add-service.sh
+   - Not in services-generated.yaml: Run generate-service-config.sh
+
+### Copier fails during service generation
+
+**Problem**: `copier copy` fails with template errors.
+
+**Solution**:
+1. Check Copier is installed: `copier --version`
+2. Check yq is installed: `yq --version`
+3. Ensure template directory exists
+4. Try with explicit defaults:
+   ```bash
+   copier copy ./fastapi-template ./services/test-service --defaults
+   ```
+
+## Template Sync Issues
+
+### Copier update fails
+
+**Problem**: `copier update` has merge conflicts.
+
+**Solution**:
+1. Preview changes first: `copier update --pretend`
+2. Apply with conflict markers: `copier update`
+3. Resolve conflicts manually in your editor
+4. Verify with: `git diff`
+
+### Lost customizations after update
+
+**Problem**: Template sync overwrote custom changes.
+
+**Solution**:
+1. Check git history: `git log --oneline -10`
+2. Restore from previous commit: `git checkout HEAD~1 -- <file>`
+3. Future: Mark files as "skip" in .copier-answers.yml
 
 ---
 

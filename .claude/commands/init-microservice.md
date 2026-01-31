@@ -1,353 +1,274 @@
 ---
 description: Bootstrap new microservice from template
-argument-hint: [service-name]
+argument-hint: [service-name] [--type TYPE] [--port PORT]
 ---
 
 # Initialize Microservice
 
-Create a new microservice with Claude Code configuration, memory templates, and optional backend-template structure.
+Create a new microservice from template with automatic configuration regeneration.
 
 ## Usage
 
 ```bash
-# Interactive mode (prompts for details)
+# Interactive mode - prompts for all details
 /init-microservice
 
-# With service name (still prompts for other details)
-/init-microservice my-service
+# With service name - prompts for type and port
+/init-microservice user-service
+
+# Explicit options - minimal prompts
+/init-microservice billing-service --type backend --port 8002
 ```
 
 ## Arguments
 
-- **service-name**: Name for the new service (optional, will prompt if not provided)
+- **service-name**: Name for the new service (RFC 1123 DNS label format)
+- **--type**: Template type: `backend` | `frontend` (default: backend)
+- **--port**: Dev port for local port forwarding (auto-assigned if not specified)
 
 ## When to Use
 
-- Starting a new FastAPI microservice as **standalone repo** (sibling to workspace-template)
-- Need standardized project structure with symlinks to shared config
-- Want Claude Code configuration pre-configured
-- Need memory system set up from start
+- Creating a new service **inside meta-work** to be orchestrated with other services
+- Need automatic registration in services.yaml
+- Want DevSpace configuration regenerated automatically
+- Need immediate availability with `devspace dev`
 
-## When NOT to Use
+## Template Types
 
-- **Service inside meta-work** → Use `./scripts/add-service.sh` instead (see below)
-- Adding Claude config to existing service → Manually copy `.claude/` structure
-- Non-Python services → Adapt manually, templates are Python-focused
-- Don't want git initialization → Use manual setup instead
-
-## Alternative: Services Inside meta-work
-
-For services that should be orchestrated by meta-work (share infrastructure, run together):
-
-```bash
-cd /home/matthew/workspace/meta-work
-./scripts/add-service.sh user-service backend --port 8001
-```
-
-This creates the service in `services/user-service/` and registers it in `services.yaml`.
-See CLAUDE.md "Multi-Service Architecture" section for details.
+| Type | Template | Description | Database |
+|------|----------|-------------|----------|
+| `backend` | `./fastapi-template` | FastAPI REST API service | Yes |
+| `frontend` | `./react-template` | React SPA | No |
+| `worker` | (future) | Background job processor | Optional |
+| `library` | (future) | Shared Python package | No |
+| `cli` | (future) | Command-line tool | No |
+| `mobile` | (future) | React Native app | No |
 
 ## What It Does
 
-### 1. Gather Service Information
+### 1. Validate Service Name
 
-Prompts user for:
-- **Service name** (validates: lowercase, hyphens only, no spaces)
-- **Port number** (default: 8000)
-- **Description** (brief service purpose)
-- **Include backend-template?** (optional FastAPI starter)
+RFC 1123 DNS label validation:
+- Lowercase alphanumeric and hyphens only
+- Must start and end with alphanumeric
+- Examples: `user-service` ✅, `UserService` ❌, `user_service` ❌
 
-### 2. Validate Environment
+### 2. Determine Configuration
 
-- Checks if `workspace-template/` exists as sibling directory
-- Validates service name format
-- Checks if target directory already exists
-- Warns if directory layout won't support symlinks
+- **Type**: Prompts if not specified via `--type`
+- **Port**: Auto-assigns next available if not specified via `--port`
+- **Database**: For backend services, database name = service name with hyphens → underscores
 
-### 3. Create Service Structure
+### 3. Generate Service
 
-Creates directory structure:
-```
-../service-name/
-├── .claude/
-│   ├── agents -> ../../workspace-template/.claude/agents/
-│   ├── commands -> ../../workspace-template/.claude/commands/
-│   ├── shared -> ../../workspace-template/.claude/shared/
-│   └── domain/
-│       ├── dev-commands.md
-│       ├── domain-glossary.md
-│       ├── database-schema.md
-│       ├── architecture.md
-│       └── common-mistakes.md
-├── README.md
-└── (backend-template files if requested)
-```
+Runs: `./scripts/add-service.sh <name> <type> --port <port>`
 
-### 4. Set Up Selective Symlinks
+This:
+- Creates `services/<name>/` from Copier template
+- Adds entry to `services.yaml` with `enabled: true`
 
-Creates symlinks to workspace-template for:
-- `.claude/agents/` → shared agent definitions
-- `.claude/commands/` → shared skills
-- `.claude/shared/` → shared documentation
+### 4. Regenerate DevSpace Config
 
-**Note**: Requires workspace-template as sibling directory (see SYMLINK-DECISION.md)
+Runs: `./scripts/generate-service-config.sh`
 
-### 5. Copy Memory Templates
+This regenerates `services-generated.yaml` so the new service is immediately available.
 
-Copies templates from `workspace-template/.claude-memory/templates/`:
-- `template-dev-commands.md` → `dev-commands.md`
-- `template-domain-glossary.md` → `domain-glossary.md`
-- `template-database-schema.md` → `database-schema.md`
-- `template-architecture.md` → `architecture.md`
-- `template-common-mistakes.md` → `common-mistakes.md`
+### 5. Validate Service Structure
 
-### 6. Customize Templates
+Runs: `./scripts/validate-service.sh <name>` (if available)
 
-Updates template placeholders:
-- Replaces `[SERVICE_NAME]` with actual service name
-- Updates port numbers in dev-commands.md
-- Sets creation date to today
-- Fills in service description
+Verifies:
+- Service directory exists
+- Required files present (Dockerfile, devspace.yaml, etc.)
+- Entry in services.yaml is correct
 
-### 7. Copy Backend Template (Optional)
+### 6. Guide Database Setup (Backend Only)
 
-If user requests backend-template:
-- Copies FastAPI project structure
-- Updates service name in configs
-- Configures port numbers
-- Sets up pyproject.toml with service name
-
-### 8. Initialize Git Repository
-
+For backend services, provides guidance:
 ```bash
-git init
-git add .
-git commit -m "Initial commit: Bootstrap [service-name] from workspace-template"
+# After devspace dev is running:
+kubectl exec -it postgres -- createdb <database_name>
+devspace run alembic-upgrade
 ```
 
-### 9. Generate README
+## Workflow
 
-Creates service README.md with:
-- Service name and description
-- Quick start instructions
-- Development commands
-- Port information
-- Link to workspace-template
-
-## Directory Layout Requirement
-
-**CRITICAL**: For symlinks to work, directory layout must be:
-
+```mermaid
+graph TD
+    A[/init-microservice] --> B{Service name provided?}
+    B -->|No| C[Prompt for name]
+    B -->|Yes| D{Type specified?}
+    C --> D
+    D -->|No| E[Prompt for type]
+    D -->|Yes| F{Port specified?}
+    E --> F
+    F -->|No| G[Auto-assign next available]
+    F -->|Yes| H[Run add-service.sh]
+    G --> H
+    H --> I[Run generate-service-config.sh]
+    I --> J[Run validate-service.sh]
+    J --> K{Backend?}
+    K -->|Yes| L[Guide database setup]
+    K -->|No| M[Show next steps]
+    L --> M
 ```
-workspace/
-├── workspace-template/     # Central configuration repo
-└── service-name/           # New microservice (created here)
-```
-
-Services **must be siblings** to workspace-template.
-
-**If not using sibling layout**: Skill will warn and offer to use copy approach instead of symlinks.
 
 ## Examples
 
-### Example 1: Basic Microservice
-
-```bash
-/init-microservice
-
-# Prompts will ask:
-# Service name: user-auth-service
-# Port: 8001
-# Description: User authentication and authorization
-# Include backend-template? No
-```
-
-Result: Service created at `../user-auth-service/` with memory templates only.
-
-### Example 2: FastAPI Microservice
-
-```bash
-/init-microservice api-gateway
-
-# Prompts will ask:
-# Port: 8000
-# Description: API gateway for microservices
-# Include backend-template? Yes
-```
-
-Result: Full FastAPI service at `../api-gateway/` with backend-template code.
-
-### Example 3: Custom Port
+### Example 1: Interactive Mode
 
 ```bash
 /init-microservice
 
 # Prompts:
-# Service name: notification-service
-# Port: 8003
-# Description: Email and SMS notifications
-# Include backend-template? Yes
+# Service name: user-service
+# Type: backend (Recommended) / frontend
+# Port: 8001 (next available)
+
+# Output:
+# ✅ Created services/user-service/
+# ✅ Added to services.yaml
+# ✅ Regenerated DevSpace config
+# ✅ Validated service structure
+#
+# Next steps for backend service:
+# 1. Start cluster: devspace dev
+# 2. Create database: kubectl exec -it postgres -- createdb user_service
+# 3. Run migrations: devspace run alembic-upgrade
 ```
 
-Result: Service at `../notification-service/` with port 8003 configured.
+### Example 2: Explicit Options
 
-## Validation Rules
+```bash
+/init-microservice billing-api --type backend --port 8002
 
-### Service Name
+# Output:
+# ✅ Created services/billing-api/
+# ✅ Added to services.yaml
+# ✅ Regenerated DevSpace config
+# ✅ Validated service structure
+#
+# Service is ready. Run: devspace dev
+```
 
-**Valid**:
-- `user-service` ✅
-- `api-gateway` ✅
-- `notification-worker` ✅
-- `auth` ✅
+### Example 3: Frontend Service
 
-**Invalid**:
-- `UserService` ❌ (uppercase)
-- `user_service` ❌ (underscores)
-- `user service` ❌ (spaces)
-- `123-service` ❌ (starts with number)
+```bash
+/init-microservice admin-dashboard --type frontend --port 5174
 
-**Format**: lowercase letters, hyphens only, must start with letter
+# Output:
+# ✅ Created services/admin-dashboard/
+# ✅ Added to services.yaml
+# ✅ Regenerated DevSpace config
+# ✅ Validated service structure
+#
+# Service is ready. Run: devspace dev
+```
 
-### Port Number
+## Verification Commands
 
-- Range: 1024-65535
-- Common: 8000-8010 for local development
-- Default: 8000 if not specified
+After creating a service:
 
-## After Execution
+```bash
+# Verify service directory exists
+ls services/<name>/
 
-1. **Verify symlinks work**:
-   ```bash
-   cd ../service-name
-   ls .claude/commands/  # Should show workspace-template skills
-   ```
+# Verify in services.yaml
+yq '.services["<name>"]' services.yaml
 
-2. **Customize memory files**:
-   ```bash
-   # Edit service-specific context
-   vi .claude/domain/dev-commands.md
-   vi .claude/domain/domain-glossary.md
-   ```
+# Verify DevSpace config regenerated
+grep "<name>" services-generated.yaml
 
-3. **Load context in Claude**:
-   ```bash
-   /domain-context  # Load all memory for this service
-   ```
+# Test service in isolation
+cd services/<name> && devspace dev
 
-4. **Start development** (if using backend-template):
-   ```bash
-   cd ../service-name
-   devspace dev
-   ```
+# Test with full stack
+cd /home/matthew/workspace/meta-work && devspace dev
+```
 
 ## Troubleshooting
 
-### "workspace-template not found as sibling"
+### "Service name already exists"
 
-**Problem**: workspace-template is not in expected location
+**Problem**: Directory `services/<name>` or entry in `services.yaml` exists.
 
 **Solution**:
-1. Clone workspace-template to parent directory:
+1. Choose different name
+2. Or remove existing service:
    ```bash
-   cd ..
-   git clone <workspace-template-url>
-   cd -
+   rm -rf services/<name>
+   # Edit services.yaml to remove entry
+   ./scripts/generate-service-config.sh
    ```
-2. Run `/init-microservice` again
 
-**Alternative**: Skill will offer copy approach instead of symlinks
+### "Service not appearing in devspace dev"
 
-### "Directory already exists"
-
-**Problem**: Target service directory already exists
+**Problem**: Service created but not available when running `devspace dev`.
 
 **Solution**:
-1. Choose different service name
-2. OR remove existing directory (careful!)
-3. OR manually add Claude config to existing service
-
-### Symlinks appear broken
-
-**Problem**: Symlinks created but can't access files
-
-**Solution**:
-1. Verify directory layout (must be siblings)
-2. Check workspace-template path:
+1. Check services.yaml has `enabled: true`:
    ```bash
-   readlink .claude/commands
-   # Should show: ../../workspace-template/.claude/commands
+   yq '.services["<name>"].enabled' services.yaml
    ```
-3. See SYMLINK-DECISION.md for details
+2. Regenerate config manually:
+   ```bash
+   ./scripts/generate-service-config.sh
+   ```
+3. Restart DevSpace:
+   ```bash
+   devspace purge && devspace dev
+   ```
 
-## Output Format
+### "Database not created"
 
-```markdown
-# Initializing Microservice: user-auth-service
+**Problem**: Backend service can't connect to database.
 
-## Configuration
-- Name: user-auth-service
-- Port: 8001
-- Description: User authentication and authorization
-- Backend template: No
+**Solution**:
+1. Ensure postgres is running: `devspace list`
+2. Create database:
+   ```bash
+   kubectl exec -it postgres -- createdb <database_name>
+   ```
+3. Run migrations:
+   ```bash
+   devspace run alembic-upgrade
+   ```
 
-## Progress
+### "Port already in use"
 
-✅ Validated service name
-✅ Checked workspace-template exists (../../workspace-template)
-✅ Created service directory (../user-auth-service)
-✅ Created .claude/ structure
-✅ Created selective symlinks:
-   - agents -> ../../workspace-template/.claude/agents
-   - commands -> ../../workspace-template/.claude/commands
-   - shared -> ../../workspace-template/.claude/shared
-✅ Copied 5 memory templates to .claude/domain/
-✅ Customized templates with service details
-✅ Initialized git repository
-✅ Generated README.md
+**Problem**: Specified port conflicts with existing service.
 
-## Next Steps
-
-1. Navigate to service:
-   cd ../user-auth-service
-
-2. Customize memory files:
-   - .claude/domain/dev-commands.md
-   - .claude/domain/domain-glossary.md
-   - .claude/domain/database-schema.md
-
-3. Load context:
-   /domain-context
-
-4. Start development!
-
-Service created successfully at: ./user-auth-service
-```
+**Solution**:
+1. Let the script auto-assign: omit `--port`
+2. Or check used ports:
+   ```bash
+   yq '.services[].dev_port' services.yaml
+   ```
 
 ## Related Skills
 
-- `/domain-context` - Load all memory files for the new service
-- `/recall` - Search memory files
-- `/remember` - Add new learnings to memory
+- `/devspace-status` - Check cluster health
+- `/devspace-logs <service>` - View service logs
+- `/alembic-upgrade` - Run database migrations
+- `/domain-context` - Load domain context for the new service
 
 ## Implementation Notes
 
-**For Claude Code**: This skill requires:
-1. AskUserQuestion tool for gathering service details
-2. Bash tool for directory/file operations
-3. Write tool for README and customized templates
-4. Edit tool for updating placeholders
+**For Claude Code execution**:
 
-**Execution order**:
-1. Prompt for service details
-2. Validate inputs
-3. Create directory structure
-4. Set up symlinks
-5. Copy and customize templates
-6. Optional: Copy backend-template
-7. Initialize git
-8. Generate README
+1. **Parse arguments** from user input
+2. **Prompt for missing values** using AskUserQuestion tool
+3. **Run add-service.sh** via Bash tool
+4. **Run generate-service-config.sh** via Bash tool
+5. **Run validate-service.sh** via Bash tool (if exists)
+6. **Output next steps** based on service type
+
+**Integration points**:
+- `./scripts/add-service.sh` - Creates service from Copier template
+- `./scripts/generate-service-config.sh` - Regenerates DevSpace config
+- `./scripts/validate-service.sh` - Validates service structure
+- `services.yaml` - Service registry
 
 ---
 
-**Tip**: After creating a service, immediately run `/domain-context` to load the memory templates and start customizing them for your specific service.
+**Tip**: After creating a service, load its domain context with `/domain-context` to help Claude understand its specific patterns and conventions.

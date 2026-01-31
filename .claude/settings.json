@@ -92,8 +92,7 @@
     "additionalDirectories": [
       "/home/matthew/workspace/meta-work/.debug",
       "/home/matthew/workspace/meta-work/global-claude",
-      "/home/matthew/workspace/meta-work/global-claude/docs",
-      "/home/matthew/workspace/lgbtqplus.map/certs"
+      "/home/matthew/workspace/meta-work/global-claude/docs"
     ]
   }
 }

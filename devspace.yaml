@@ -21,11 +21,11 @@ vars:
     source: env
   # Backend configuration
   BACKEND_IMAGE:
-    default: "${CLUSTER_NAME}/map-api"
+    default: "${CLUSTER_NAME}/backend-template"
     source: env
   # Frontend configuration
   FRONTEND_IMAGE:
-    default: "${CLUSTER_NAME}/map-webui"
+    default: "${CLUSTER_NAME}/frontend-template"
     source: env
   IMAGE_TAG:
     default: dev
@@ -53,14 +53,14 @@ images:
     image: ${BACKEND_IMAGE}
     tags:
       - ${IMAGE_TAG}
-    dockerfile: ./services/map-api/Dockerfile
-    context: ./services/map-api
+    dockerfile: ./fastapi-template/Dockerfile
+    context: ./fastapi-template
   frontend:
     image: ${FRONTEND_IMAGE}
     tags:
       - ${IMAGE_TAG}
-    dockerfile: ./services/map-webui/docker/Dockerfile
-    context: ./services/map-webui
+    dockerfile: ./react-template/docker/Dockerfile
+    context: ./react-template
     target: dev
 
 # Services are loaded dynamically from services.yaml via deploy-services.sh
@@ -134,11 +134,11 @@ dev:
   backend:
     namespace: ${NAMESPACE}
     labelSelector:
-      app.kubernetes.io/component: map-api
+      app.kubernetes.io/component: backend-template
     ports:
-      - port: "8001:8000"
+      - port: "8000:8000"
     sync:
-      - path: ./services/map-api:/app
+      - path: ./fastapi-template:/app
         excludePaths:
           - .venv
           - .python
@@ -151,13 +151,13 @@ dev:
   frontend:
     namespace: ${NAMESPACE}
     labelSelector:
-      app.kubernetes.io/component: map-webui
+      app.kubernetes.io/component: frontend-template
     ports:
-      - port: "5174:5173"
+      - port: "5173:5173"
     sync:
-      - path: ./services/map-webui/src:/app/src
-      - path: ./services/map-webui/public:/app/public
-      - path: ./services/map-webui/index.html:/app/index.html
+      - path: ./react-template/src:/app/src
+      - path: ./react-template/public:/app/public
+      - path: ./react-template/index.html:/app/index.html
         file: true
 
 commands:
@@ -557,7 +557,7 @@ deployments:
               servicePort: 80
 
   # Application Services (from services.yaml)
-  map-api:
+  backend:
     namespace: ${NAMESPACE}
     helm:
       chart:
@@ -582,15 +582,15 @@ deployments:
                     name: postgres-secret
                     key: POSTGRES_PASSWORD
               - name: POSTGRES_DB
-                value: "map_api"
+                value: "app"
               - name: APP_NAME
-                value: "map-api"
+                value: "backend-template"
               - name: ENVIRONMENT
                 value: ${ENVIRONMENT}
               - name: LOG_LEVEL
                 value: ${LOG_LEVEL}
               - name: DATABASE_URL
-                value: postgresql+asyncpg://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres.${NAMESPACE}.svc.cluster.local:5432/map_api
+                value: postgresql+asyncpg://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres.${NAMESPACE}.svc.cluster.local:5432/app
             readinessProbe:
               httpGet:
                 path: /health
@@ -604,17 +604,17 @@ deployments:
               initialDelaySeconds: 10
               periodSeconds: 20
         service:
-          name: map-api
+          name: backend-template
           ports:
             - port: 8000
         ingress:
           ingressClass: traefik
           tls: ${ROOT_DOMAIN}-tls
           rules:
-            - host: map-api.${ROOT_DOMAIN}
+            - host: api.${ROOT_DOMAIN}
               servicePort: 8000
 
-  map-webui:
+  frontend:
     namespace: ${NAMESPACE}
     helm:
       chart:
@@ -628,12 +628,12 @@ deployments:
             ports:
               - containerPort: 5173
         service:
-          name: map-webui
+          name: frontend-template
           ports:
             - port: 5173
         ingress:
           ingressClass: traefik
           tls: ${ROOT_DOMAIN}-tls
           rules:
-            - host: map-webui.${ROOT_DOMAIN}
+            - host: app.${ROOT_DOMAIN}
               servicePort: 5173

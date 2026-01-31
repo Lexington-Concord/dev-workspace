@@ -173,6 +173,16 @@ else
   }" "$SERVICES_FILE"
 fi
 
+# Regenerate DevSpace configuration
+echo ""
+echo "Regenerating DevSpace configuration..."
+if [ -x "$SCRIPT_DIR/generate-service-config.sh" ]; then
+  "$SCRIPT_DIR/generate-service-config.sh"
+else
+  echo "  ⚠ generate-service-config.sh not found or not executable"
+  echo "    Run manually: ./scripts/generate-service-config.sh"
+fi
+
 echo ""
 echo "========================================"
 echo "✓ Service created successfully!"
@@ -195,3 +205,9 @@ echo ""
 echo "  5. Or via direct port:"
 echo "     http://localhost:$DEV_PORT"
 echo ""
+if [ "$SERVICE_TYPE" = "backend" ]; then
+  echo "  For backend services, create database after devspace dev is running:"
+  echo "     kubectl exec -it postgres -- createdb $DB_NAME"
+  echo "     devspace run alembic-upgrade"
+  echo ""
+fi
