@@ -606,14 +606,13 @@ deployments:
         service:
           name: map-api
           ports:
-            - port: 80
-              targetPort: 8000
+            - port: 8000
         ingress:
           ingressClass: traefik
           tls: ${ROOT_DOMAIN}-tls
           rules:
             - host: map-api.${ROOT_DOMAIN}
-              servicePort: 80
+              servicePort: 8000
 
   map-webui:
     namespace: ${NAMESPACE}
@@ -631,11 +630,10 @@ deployments:
         service:
           name: map-webui
           ports:
-            - port: 80
-              targetPort: 5173
+            - port: 5173
         ingress:
           ingressClass: traefik
           tls: ${ROOT_DOMAIN}-tls
           rules:
             - host: map-webui.${ROOT_DOMAIN}
-              servicePort: 80
+              servicePort: 5173
