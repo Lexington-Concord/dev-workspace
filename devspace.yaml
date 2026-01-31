@@ -1,6 +1,10 @@
 version: v2beta1
 name: "meta-workspace"
 
+localRegistry:
+  enabled: true
+  localbuild: true
+
 vars:
   DEVSPACE_ENV_FILE: ".env"
   CLUSTER_NAME:
@@ -10,18 +14,18 @@ vars:
     default: warren-enterprises-ltd
     source: env
   ROOT_DOMAIN:
-    default: mwarren.dev
+    default: "${CLUSTER_NAME}.localhost"
     source: env
   ENVIRONMENT:
     default: dev
     source: env
   # Backend configuration
   BACKEND_IMAGE:
-    default: "fastapi-template"
+    default: "${CLUSTER_NAME}/map-api"
     source: env
   # Frontend configuration
   FRONTEND_IMAGE:
-    default: "react-template"
+    default: "${CLUSTER_NAME}/map-webui"
     source: env
   IMAGE_TAG:
     default: dev
@@ -44,25 +48,20 @@ vars:
     default: "true"
     source: env
 
-localRegistry:
-  enabled: false
-
 images:
   backend:
     image: ${BACKEND_IMAGE}
     tags:
       - ${IMAGE_TAG}
-    dockerfile: ./fastapi-template/Dockerfile
-    context: ./fastapi-template
-    skipPush: true
+    dockerfile: ./services/map-api/Dockerfile
+    context: ./services/map-api
   frontend:
     image: ${FRONTEND_IMAGE}
     tags:
       - ${IMAGE_TAG}
-    dockerfile: ./react-template/docker/Dockerfile
-    context: ./react-template
+    dockerfile: ./services/map-webui/docker/Dockerfile
+    context: ./services/map-webui
     target: dev
-    skipPush: true
 
 # Services are loaded dynamically from services.yaml via deploy-services.sh
 # See: ./scripts/list-services.sh for current service registry
@@ -72,47 +71,21 @@ pipelines:
   deploy:
     run: |-
       bash scripts/devspace-banner.sh STANDALONE meta-workspace "Deploying: all services"
-      bash scripts/k3d-up.sh
-      export KUBECONFIG="$(k3d kubeconfig write ${CLUSTER_NAME})"
-      kubectl config use-context "k3d-${CLUSTER_NAME}"
-      for _ in $(seq 1 30); do
-        if kubectl get namespaces >/dev/null 2>&1; then
-          break
-        fi
-        sleep 1
-      done
-      # Ensure namespace exists
-      kubectl create namespace "${NAMESPACE}" 2>/dev/null || true
       # Generate secrets if needed (idempotent)
       bash scripts/ensure-db-secret.sh
       bash scripts/ensure-kratos-secret.sh
       bash scripts/ensure-oathkeeper-jwt-keys.sh
       bash scripts/ensure-tls-secret.sh
       create_deployments --all
-      # Deploy services from registry (replaces run_dependencies)
-      bash scripts/deploy-services.sh
   dev:
     run: |-
       bash scripts/devspace-banner.sh STANDALONE meta-workspace "Dev mode: all services"
-      bash scripts/k3d-up.sh
-      export KUBECONFIG="$(k3d kubeconfig write ${CLUSTER_NAME})"
-      kubectl config use-context "k3d-${CLUSTER_NAME}"
-      for _ in $(seq 1 30); do
-        if kubectl get namespaces >/dev/null 2>&1; then
-          break
-        fi
-        sleep 1
-      done
-      # Ensure namespace exists
-      kubectl create namespace "${NAMESPACE}" 2>/dev/null || true
       # Generate secrets if needed (idempotent)
       bash scripts/ensure-db-secret.sh
       bash scripts/ensure-kratos-secret.sh
       bash scripts/ensure-oathkeeper-jwt-keys.sh
       bash scripts/ensure-tls-secret.sh
       create_deployments --all
-      # Deploy services from registry (replaces run_dependencies)
-      bash scripts/deploy-services.sh
       start_dev --all
   e2e-tests:
     run: |-
@@ -122,16 +95,6 @@ pipelines:
       echo "================================================"
 
       # Deploy full stack
-      bash scripts/k3d-up.sh
-      export KUBECONFIG="$(k3d kubeconfig write ${CLUSTER_NAME})"
-      kubectl config use-context "k3d-${CLUSTER_NAME}"
-      for _ in $(seq 1 30); do
-        if kubectl get namespaces >/dev/null 2>&1; then
-          break
-        fi
-        sleep 1
-      done
-      kubectl create namespace "${NAMESPACE}" 2>/dev/null || true
       bash scripts/ensure-db-secret.sh
       bash scripts/ensure-kratos-secret.sh
       bash scripts/ensure-oathkeeper-jwt-keys.sh
@@ -170,11 +133,12 @@ pipelines:
 dev:
   backend:
     namespace: ${NAMESPACE}
-    imageSelector: ${BACKEND_IMAGE}:${IMAGE_TAG}
+    labelSelector:
+      app.kubernetes.io/component: map-api
     ports:
-      - port: "8000"
+      - port: "8001:8000"
     sync:
-      - path: ./fastapi-template:/app
+      - path: ./services/map-api:/app
         excludePaths:
           - .venv
           - .python
@@ -186,13 +150,14 @@ dev:
           - .pytest_cache
   frontend:
     namespace: ${NAMESPACE}
-    imageSelector: ${FRONTEND_IMAGE}:${IMAGE_TAG}
+    labelSelector:
+      app.kubernetes.io/component: map-webui
     ports:
-      - port: "5173"
+      - port: "5174:5173"
     sync:
-      - path: ./react-template/src:/app/src
-      - path: ./react-template/public:/app/public
-      - path: ./react-template/index.html:/app/index.html
+      - path: ./services/map-webui/src:/app/src
+      - path: ./services/map-webui/public:/app/public
+      - path: ./services/map-webui/index.html:/app/index.html
         file: true
 
 commands:
@@ -589,4 +554,88 @@ deployments:
           tls: ${ROOT_DOMAIN}-tls
           rules:
             - host: api.${ROOT_DOMAIN}
+              servicePort: 80
+
+  # Application Services (from services.yaml)
+  map-api:
+    namespace: ${NAMESPACE}
+    helm:
+      chart:
+        name: component-chart
+        repo: https://charts.devspace.sh
+      values:
+        containers:
+          - name: api
+            image: image(backend):tag(backend)
+            imagePullPolicy: IfNotPresent
+            ports:
+              - containerPort: 8000
+            env:
+              - name: POSTGRES_USER
+                valueFrom:
+                  secretKeyRef:
+                    name: postgres-secret
+                    key: POSTGRES_USER
+              - name: POSTGRES_PASSWORD
+                valueFrom:
+                  secretKeyRef:
+                    name: postgres-secret
+                    key: POSTGRES_PASSWORD
+              - name: POSTGRES_DB
+                value: "map_api"
+              - name: APP_NAME
+                value: "map-api"
+              - name: ENVIRONMENT
+                value: ${ENVIRONMENT}
+              - name: LOG_LEVEL
+                value: ${LOG_LEVEL}
+              - name: DATABASE_URL
+                value: postgresql+asyncpg://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres.${NAMESPACE}.svc.cluster.local:5432/map_api
+            readinessProbe:
+              httpGet:
+                path: /health
+                port: 8000
+              initialDelaySeconds: 5
+              periodSeconds: 10
+            livenessProbe:
+              httpGet:
+                path: /health
+                port: 8000
+              initialDelaySeconds: 10
+              periodSeconds: 20
+        service:
+          name: map-api
+          ports:
+            - port: 80
+              targetPort: 8000
+        ingress:
+          ingressClass: traefik
+          tls: ${ROOT_DOMAIN}-tls
+          rules:
+            - host: map-api.${ROOT_DOMAIN}
+              servicePort: 80
+
+  map-webui:
+    namespace: ${NAMESPACE}
+    helm:
+      chart:
+        name: component-chart
+        repo: https://charts.devspace.sh
+      values:
+        containers:
+          - name: app
+            image: image(frontend):tag(frontend)
+            imagePullPolicy: IfNotPresent
+            ports:
+              - containerPort: 5173
+        service:
+          name: map-webui
+          ports:
+            - port: 80
+              targetPort: 5173
+        ingress:
+          ingressClass: traefik
+          tls: ${ROOT_DOMAIN}-tls
+          rules:
+            - host: map-webui.${ROOT_DOMAIN}
               servicePort: 80
