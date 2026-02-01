@@ -2,17 +2,23 @@
 set -euo pipefail
 
 # Add a new service from template
-# Usage: ./scripts/add-service.sh <service-name> [backend|frontend] [--port <port>]
+# Usage: ./scripts/add-service.sh <service-name> [backend|frontend] [--port <port>] [--local]
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(dirname "$SCRIPT_DIR")"
 SERVICES_FILE="$ROOT_DIR/services.yaml"
 SERVICES_DIR="$ROOT_DIR/services"
 
+# Template sources - use released templates from GitHub by default
+BACKEND_TEMPLATE_REPO="gh:mattwwarren/fastapi-template"
+FRONTEND_TEMPLATE_REPO="gh:mattwwarren/react-template"
+TEMPLATE_REF="copier"  # Branch with properly escaped templates
+
 # Parse arguments
 SERVICE_NAME=""
 SERVICE_TYPE="backend"
 DEV_PORT=""
+USE_LOCAL=""
 
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -20,25 +26,30 @@ while [[ $# -gt 0 ]]; do
       DEV_PORT="$2"
       shift 2
       ;;
+    --local)
+      USE_LOCAL="true"
+      shift
+      ;;
     backend|frontend)
       SERVICE_TYPE="$1"
       shift
       ;;
     -h|--help)
-      echo "Usage: $0 <service-name> [backend|frontend] [--port <port>]"
+      echo "Usage: $0 <service-name> [backend|frontend] [--port <port>] [--local]"
       echo ""
       echo "Arguments:"
       echo "  service-name      Name of the service (e.g., user-service)"
       echo "  backend|frontend  Type of service (default: backend)"
       echo "  --port <port>     Dev port for local port forwarding"
+      echo "  --local           Use local template (for template development only)"
       echo ""
-      echo "Uses copier with --defaults to accept default values for template options."
-      echo "For interactive customization, run copier manually:"
-      echo "  copier copy ./fastapi-template ./services/<name>"
+      echo "By default, uses released templates from GitHub (copier branch)."
+      echo "Use --local only when developing/testing template changes."
       echo ""
       echo "Examples:"
       echo "  $0 user-service backend --port 8001"
       echo "  $0 admin-ui frontend --port 5174"
+      echo "  $0 test-svc backend --local  # For template development"
       exit 0
       ;;
     *)
@@ -93,18 +104,41 @@ if yq -e ".services[\"$SERVICE_NAME\"]" "$SERVICES_FILE" &>/dev/null; then
   exit 1
 fi
 
-# Determine template path
+# Determine template source
 if [ "$SERVICE_TYPE" = "backend" ]; then
-  TEMPLATE_PATH="$ROOT_DIR/fastapi-template"
+  TEMPLATE_REPO="$BACKEND_TEMPLATE_REPO"
+  LOCAL_TEMPLATE_DIR="$ROOT_DIR/fastapi-template"
   DEFAULT_PORT=8000
 else
-  TEMPLATE_PATH="$ROOT_DIR/react-template"
+  TEMPLATE_REPO="$FRONTEND_TEMPLATE_REPO"
+  LOCAL_TEMPLATE_DIR="$ROOT_DIR/react-template"
   DEFAULT_PORT=5173
 fi
 
-if [ ! -d "$TEMPLATE_PATH" ]; then
-  echo "ERROR: Template not found: $TEMPLATE_PATH" >&2
-  exit 1
+# Determine template path based on --local flag
+if [ -n "$USE_LOCAL" ]; then
+  # Local mode: run templatize.sh to create properly escaped template
+  if [ ! -d "$LOCAL_TEMPLATE_DIR" ]; then
+    echo "ERROR: Local template not found: $LOCAL_TEMPLATE_DIR" >&2
+    exit 1
+  fi
+
+  TEMPLATIZE_SCRIPT="$LOCAL_TEMPLATE_DIR/scripts/templatize.sh"
+  if [ ! -x "$TEMPLATIZE_SCRIPT" ]; then
+    echo "ERROR: templatize.sh not found or not executable: $TEMPLATIZE_SCRIPT" >&2
+    exit 1
+  fi
+
+  TEMPLATIZED_DIR="$LOCAL_TEMPLATE_DIR/.templatized"
+  echo "Running templatize.sh to prepare local template..."
+  "$TEMPLATIZE_SCRIPT" "$TEMPLATIZED_DIR" >/dev/null
+
+  TEMPLATE_SOURCE="$TEMPLATIZED_DIR"
+  echo "  Using local templatized template: $TEMPLATE_SOURCE"
+else
+  # Default: use released template from GitHub
+  TEMPLATE_SOURCE="$TEMPLATE_REPO"
+  echo "  Using released template: $TEMPLATE_SOURCE (ref: $TEMPLATE_REF)"
 fi
 
 # Find next available port if not specified
@@ -139,13 +173,18 @@ echo "Generating service from template..."
 # Build copier arguments
 COPIER_ARGS=(
   --data "project_name=$SERVICE_NAME"
-  --data "project_slug=$SERVICE_NAME"
+  --data "project_slug=${SERVICE_NAME//-/_}"  # Convert hyphens to underscores for Python package
   --data "port=$DEV_PORT"
   --defaults  # Accept defaults for other options
   --trust     # Trust template tasks
 )
 
-copier copy "$TEMPLATE_PATH" "$SERVICE_PATH" "${COPIER_ARGS[@]}"
+# Add --vcs-ref for GitHub templates (not needed for local paths)
+if [ -z "$USE_LOCAL" ]; then
+  COPIER_ARGS+=(--vcs-ref "$TEMPLATE_REF")
+fi
+
+copier copy "$TEMPLATE_SOURCE" "$SERVICE_PATH" "${COPIER_ARGS[@]}"
 
 # Convert service name to database name (replace hyphens with underscores)
 DB_NAME="${SERVICE_NAME//-/_}"
