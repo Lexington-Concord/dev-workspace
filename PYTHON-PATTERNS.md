@@ -184,6 +184,54 @@ from datetime import timedelta
       ...
   ```
 
+## PEP 563 and FastAPI Dependencies
+
+**Never use `from __future__ import annotations` in modules that define:**
+- `Annotated[Type, Depends(factory)]` type aliases
+- Dependency factory functions with nested `Depends()` in signatures
+
+**Safe to use PEP 563 in:**
+- Route files that only import/use dependency aliases
+- Model files
+- Service files
+- Test files
+
+**Reason**: FastAPI's dependency injection evaluates annotations at runtime. PEP 563 converts them to strings, breaking Pydantic's TypeAdapter resolution for nested dependencies.
+
+```python
+# ❌ WRONG - PEP 563 breaks dependency resolution
+from __future__ import annotations
+from typing import Annotated
+from fastapi import Depends
+
+SessionDep = Annotated[AsyncSession, Depends(get_session)]  # Becomes string!
+
+# ✅ CORRECT - No PEP 563 in dependency-defining modules
+from typing import Annotated
+from fastapi import Depends
+
+SessionDep = Annotated[AsyncSession, Depends(get_session)]  # Evaluated at runtime
+```
+
+**Files that must NOT use PEP 563:**
+- `core/auth.py` (defines `CurrentUserFromHeaders`, `CurrentUserDep`)
+- `core/tenants.py` (defines `TenantDep`)
+- `core/permissions.py` (defines `RequireOwner`, `RequireAdmin`, `RequireMember`)
+- `db/session.py` (defines `SessionDep`)
+- Any API file that defines `Annotated[..., Depends(...)]` inline
+
+**For TYPE_CHECKING imports without PEP 563**, use string literals:
+```python
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
+
+# Use string literal for type hints
+def get_key() -> "RSAPublicKey | None":
+    ...
+```
+
 ## Enums
 
 - **Use `StrEnum` for string enums** (UP037):
