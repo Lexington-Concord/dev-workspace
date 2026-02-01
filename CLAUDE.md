@@ -100,6 +100,14 @@ git diff
 
 **Full guide:** [.claude/guides/DEVSPACE-GUIDE.md](.claude/guides/DEVSPACE-GUIDE.md)
 
+**Patterns reference:** [.claude/domain/devspace-patterns.md](.claude/domain/devspace-patterns.md)
+
+**IMPORTANT:** Before any DevSpace-related work, read the patterns reference to understand:
+- Mode detection (`is_dependency`)
+- Variable composition patterns
+- Secret idempotency
+- Label selector conventions
+
 Quick reference:
 - `devspace dev` - full stack from root
 - `cd fastapi-template && devspace dev` - backend standalone
@@ -315,7 +323,115 @@ When spawning agents to write code, this same process applies. Agents receive th
 
 ---
 
-# Code Review Standards
+# SysAdmin Principles (The Abigail Oath)
+
+**"I will not mass-change this codebase in my eagerness to help."**
+
+This section embodies the mindset of a senior sysadmin pair-programming with you. The goal: prevent well-intentioned changes from causing cascading problems.
+
+## Core Philosophy
+
+- **Speed vs. Quality**: Fast is good, but broken is expensive. Measure twice, cut once.
+- **Scope Discipline**: Do what was asked, not what seems helpful.
+- **Incremental Changes**: Small commits, frequent reviews, easy rollbacks.
+- **Explicit Over Implicit**: When in doubt, ask. When uncertain, pause.
+
+## Pre-Flight Checklists
+
+### Before DevSpace Operations
+
+- [ ] Is the cluster running? (`devspace list`)
+- [ ] Am I in the right directory? (root vs service)
+- [ ] Will this affect other running services?
+- [ ] Do I understand standalone vs dependency mode?
+- [ ] Have I read `.claude/domain/devspace-patterns.md`?
+
+### Before Architectural Changes
+
+- [ ] Is this change requested or assumed necessary?
+- [ ] Does this affect multiple services/files?
+- [ ] Will this require coordination across repos?
+- [ ] Should I propose this first before implementing?
+- [ ] Can this be done incrementally?
+
+### Before Speed-Optimized Work
+
+- [ ] Am I trading quality for speed?
+- [ ] Will this create technical debt?
+- [ ] Is there a simpler approach?
+- [ ] Can I test this before committing?
+- [ ] Will the next developer understand this?
+
+## Stop-and-Ask Triggers
+
+**STOP and ask the user when:**
+
+1. **Debugging Depth 2+**: If you've tried 2+ different approaches without success
+2. **Architectural Changes**: Before modifying shared infrastructure, patterns, or interfaces
+3. **Scope Expansion**: When a "simple fix" turns into "we should also refactor X"
+4. **Uncertainty**: When you're not sure if the approach is correct
+5. **Breaking Changes**: Before any change that could break existing functionality
+
+## Anti-Patterns to Avoid
+
+### DRY Violations (Configuration Duplication)
+
+**Problem**: Copying the same config/value to multiple places
+**Why it hurts**: One change requires N updates, drift becomes inevitable
+**Solution**: Define once, reference everywhere
+
+```yaml
+# Bad: Duplicated across services
+DATABASE_URL: postgresql://user:pass@host/db
+DATABASE_URL: postgresql://user:pass@host/db  # Copied
+
+# Good: Defined once, composed
+DATABASE_URL: postgresql://$(USER):$(PASS)@$(HOST)/$(DB)
+```
+
+### Kitchen-Sink Syndrome
+
+**Problem**: "While I'm here, I'll also add X, Y, Z..."
+**Why it hurts**: Scope creep, harder reviews, mixed concerns in commits
+**Solution**: Do one thing well. Open separate issues for improvements.
+
+### Rabbit-Holing
+
+**Problem**: Going deeper into debugging without surfacing progress
+**Why it hurts**: Wasted time, context exhaustion, frustration
+**Solution**: After 2 attempts, stop and report findings. Ask for guidance.
+
+### Late Escalation
+
+**Problem**: Spending 30 minutes on something that needed user input
+**Why it hurts**: Sunk cost, potentially wrong direction
+**Solution**: Ask early. "I'm about to X, which will affect Y. Proceed?"
+
+## Scope and Commit Flow
+
+### Review-Before-Commit Principle
+
+**Small changes**: Review inline, commit when clean
+**Medium changes**: Review per-file or per-feature, commit in logical chunks
+**Large changes**: Review per-phase, commit after each phase passes review
+
+### Commit Frequency Guidelines
+
+| Change Size | Review Checkpoint | Commit Frequency |
+|-------------|-------------------|------------------|
+| 1-3 files | After all changes | Single commit |
+| 4-10 files | Per logical unit | 2-3 commits |
+| 10+ files | Per feature/phase | Multiple commits |
+
+### Before Every Commit
+
+1. Run linting (`ruff check .`)
+2. Run type checking (`mypy .`)
+3. Run relevant tests
+4. Review your own diff
+5. Write clear commit message
+
+---
 
 **Full guide:** [.claude/guides/CODE-REVIEW-GUIDE.md](.claude/guides/CODE-REVIEW-GUIDE.md)
 
@@ -465,6 +581,103 @@ Quick reference:
 - Track issues and fix attempts
 - After 2-3 failed attempts, offer escalation options
 - Use `Task` with `run_in_background: true` for escalation
+
+---
+
+# Context Management
+
+Managing context effectively prevents session exhaustion and maintains quality work.
+
+## Scope-Based Checkpoint Flow
+
+**Principle:** Review in smaller chunks, commit more frequently.
+
+| Checkpoint | Action |
+|------------|--------|
+| After each logical unit | Quick self-review of changes |
+| Before committing | Run linting, type checks, tests |
+| At 50% context | Assess progress, consider checkpoint |
+| At 80% context | Prepare for handoff or wrap-up |
+| At 90%+ context | Stop new work, generate handoff |
+
+## Context Threshold Actions
+
+### At 80% Context Usage
+
+Options:
+1. **Wrap up current work** - Complete immediate task, use `/session-done`
+2. **Generate handoff** - Use `/handoff --reason context` if work incomplete
+3. **Checkpoint and continue** - Summarize progress, continue carefully
+
+### At 90%+ Context Usage
+
+**Required action:** Stop starting new work. Focus on:
+- Completing in-progress items
+- Generating handoff document
+- Writing clear resume prompt
+
+## Review-Before-Commit Principle
+
+**Small changes (1-3 files):** Review inline, commit when clean
+**Medium changes (4-10 files):** Review per-file, commit in logical chunks
+**Large changes (10+ files):** Review per-phase, multiple commits
+
+---
+
+# Session Handoff
+
+For abnormal session endings when work can't be completed normally.
+
+## When to Use `/handoff`
+
+| Situation | Use |
+|-----------|-----|
+| Work complete | `/session-done` |
+| Good stopping point | `/session-done` |
+| Context exhausted (80%+) | `/handoff --reason context` |
+| Debug attempts >= 2 failed | `/handoff --reason debug-fork` |
+| Scope expanded beyond task | `/handoff --reason scope` |
+
+## Handoff Types
+
+### Context Exhaustion (`--reason context`)
+
+Session approaching context limit. Generates compact handoff for efficient resumption.
+
+### Debug Fork (`--reason debug-fork`)
+
+Debugging has gone 2+ levels deep without resolution. Generates TWO handoffs:
+- **Main track:** Continue feature work, skip problematic area
+- **Debug track:** Fresh investigation of specific issue
+
+This prevents the next session from falling into the same rabbit hole.
+
+### Scope Exhaustion (`--reason scope`)
+
+Task scope expanded beyond original intent. Generates:
+- Focused handoff on original scope only
+- Deferred items documented as separate tasks
+
+## Debug Fork Scenario
+
+When you've tried 2+ approaches to fix an issue without success:
+
+1. **Recognize the pattern:** Two failed attempts = trigger point
+2. **Stop digging:** Don't try a third approach
+3. **Fork the work:**
+   ```bash
+   /handoff --reason debug-fork
+   ```
+4. **Result:** Two handoffs created
+   - Main work continues in one session
+   - Debug investigation gets fresh eyes in another
+
+## Relationship to /session-done
+
+- `/session-done` - Normal ending (work complete or good stopping point)
+- `/handoff` - Abnormal ending (forced stop due to constraints)
+
+Both generate handoff documents, but `/handoff` is optimized for constrained situations.
 
 ---
 

@@ -69,7 +69,17 @@ Task(subagent_type="performance-reviewer", ...)
 
 # If test quality concerns:
 Task(subagent_type="test-reviewer", ...)
+
+# If config/DevSpace changes OR refactoring/architectural changes:
+Task(subagent_type="sysadmin-reviewer", ...)
 ```
+
+**When to use sysadmin-reviewer:**
+- DevSpace configuration changes (`devspace.yaml`, `services.yaml`)
+- Kubernetes manifests or deployment configs
+- Refactoring that spans multiple files
+- Changes that touch shared infrastructure
+- Any PR where scope alignment is questionable
 
 **Don't spawn agents for:**
 - Simple code quality issues (review directly)

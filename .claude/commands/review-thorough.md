@@ -23,6 +23,7 @@ Deep, comprehensive code review with multi-agent analysis for critical or comple
 - test-reviewer: Test quality and coverage
 - security-reviewer (if available): Security analysis
 - deployment-reviewer: If deployment configs changed
+- sysadmin-reviewer: Scope alignment, DRY violations, operational concerns
 
 ## Execution Steps
 
@@ -49,6 +50,7 @@ Task(subagent_type="code-reviewer", run_in_background=True, ...)
 Task(subagent_type="architecture-reviewer", run_in_background=True, ...)
 Task(subagent_type="performance-reviewer", run_in_background=True, ...)
 Task(subagent_type="test-reviewer", run_in_background=True, ...)
+Task(subagent_type="sysadmin-reviewer", run_in_background=True, ...)  # Always for thorough
 
 # If deployment configs changed:
 Task(subagent_type="deployment-reviewer", run_in_background=True, ...)

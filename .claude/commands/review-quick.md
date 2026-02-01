@@ -29,7 +29,11 @@ Perform a fast, focused code review for small pull requests.
    - Security issues
    - Missing error handling
    - Code smells
-6. **Report findings** using quick format (no praise, only actionable issues)
+6. **Quick sysadmin check** (no agent delegation - keep it fast):
+   - Scope alignment: Are all changes related to the stated task?
+   - DRY violations: Any obvious config/value duplication?
+   - Kitchen-sink: Any "while I'm here" additions?
+7. **Report findings** using quick format (no praise, only actionable issues)
 
 ## Linting & Type Checks (MANDATORY)
 
