@@ -15,21 +15,34 @@
 #   - Add services via: ./scripts/add-service.sh <name> [backend|frontend]
 
 services:
-  # Templates (for template development)
+  # Templates (disabled - only used for generating services, not deployment)
   backend-template:
     path: ./fastapi-template
     type: backend
     hostname: api
     dev_port: 8000
     database: app
-    enabled: true
+    enabled: false
   frontend-template:
     path: ./react-template
     type: frontend
     hostname: app
     dev_port: 5173
+    enabled: false
+  # Application services
+  map-api:
+    path: ./services/map-api
+    type: backend
+    hostname: map-api
+    dev_port: 8001
+    database: map_api
     enabled: true
-
+  map-webui:
+    path: ./services/map-webui
+    type: frontend
+    hostname: map-webui
+    dev_port: 5174
+    enabled: true
 # Generated services (added via add-service.sh)
 # Example:
 # user-service:

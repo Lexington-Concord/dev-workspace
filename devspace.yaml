@@ -1,6 +1,10 @@
 version: v2beta1
 name: "meta-workspace"
 
+# Import generated service configs (from services.yaml via generate-service-config.sh)
+imports:
+  - path: services-generated.yaml
+
 localRegistry:
   enabled: true
   localbuild: true
@@ -17,17 +21,6 @@ vars:
     default: "${CLUSTER_NAME}.localhost"
     source: env
   ENVIRONMENT:
-    default: dev
-    source: env
-  # Backend configuration
-  BACKEND_IMAGE:
-    default: "${CLUSTER_NAME}/backend-template"
-    source: env
-  # Frontend configuration
-  FRONTEND_IMAGE:
-    default: "${CLUSTER_NAME}/frontend-template"
-    source: env
-  IMAGE_TAG:
     default: dev
     source: env
   # Database configuration
@@ -48,21 +41,7 @@ vars:
     default: "true"
     source: env
 
-images:
-  backend:
-    image: ${BACKEND_IMAGE}
-    tags:
-      - ${IMAGE_TAG}
-    dockerfile: ./fastapi-template/Dockerfile
-    context: ./fastapi-template
-  frontend:
-    image: ${FRONTEND_IMAGE}
-    tags:
-      - ${IMAGE_TAG}
-    dockerfile: ./react-template/docker/Dockerfile
-    context: ./react-template
-    target: dev
-
+# Images are defined in services-generated.yaml (imported above)
 # Services are loaded dynamically from services.yaml via deploy-services.sh
 # See: ./scripts/list-services.sh for current service registry
 # Add services via: ./scripts/add-service.sh <name> [backend|frontend]
@@ -76,7 +55,12 @@ pipelines:
       bash scripts/ensure-kratos-secret.sh
       bash scripts/ensure-oathkeeper-jwt-keys.sh
       bash scripts/ensure-tls-secret.sh
-      create_deployments --all
+      # Deploy ConfigMaps and database first (pods depend on these)
+      create_deployments postgres kratos-config oathkeeper-config
+      # Then deploy infrastructure services
+      create_deployments postgres-mcp openapi-mcp kratos oathkeeper
+      # Finally deploy application services (defined in services-generated.yaml)
+      create_deployments map-api map-webui
   dev:
     run: |-
       bash scripts/devspace-banner.sh STANDALONE meta-workspace "Dev mode: all services"
@@ -85,7 +69,12 @@ pipelines:
       bash scripts/ensure-kratos-secret.sh
       bash scripts/ensure-oathkeeper-jwt-keys.sh
       bash scripts/ensure-tls-secret.sh
-      create_deployments --all
+      # Deploy ConfigMaps and database first (pods depend on these)
+      create_deployments postgres kratos-config oathkeeper-config
+      # Then deploy infrastructure services
+      create_deployments postgres-mcp openapi-mcp kratos oathkeeper
+      # Finally deploy application services (defined in services-generated.yaml)
+      create_deployments map-api map-webui
       start_dev --all
   e2e-tests:
     run: |-
@@ -99,21 +88,24 @@ pipelines:
       bash scripts/ensure-kratos-secret.sh
       bash scripts/ensure-oathkeeper-jwt-keys.sh
       bash scripts/ensure-tls-secret.sh
-      create_deployments --all
-      # Deploy services from registry (replaces run_dependencies)
-      bash scripts/deploy-services.sh
+      # Deploy ConfigMaps and database first (pods depend on these)
+      create_deployments postgres kratos-config oathkeeper-config
+      # Then deploy infrastructure services
+      create_deployments postgres-mcp openapi-mcp kratos oathkeeper
+      # Finally deploy application services (defined in services-generated.yaml)
+      create_deployments map-api map-webui
 
       # Wait for all services to be ready
       echo "Waiting for services to be ready..."
       kubectl wait --for=condition=ready pod -l app=postgres --timeout=120s -n ${NAMESPACE}
-      kubectl wait --for=condition=ready pod -l app=backend --timeout=120s -n ${NAMESPACE}
-      kubectl wait --for=condition=ready pod -l app=frontend --timeout=120s -n ${NAMESPACE}
-      kubectl wait --for=condition=ready pod -l app=kratos --timeout=120s -n ${NAMESPACE}
+      kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=map-api --timeout=120s -n ${NAMESPACE}
+      kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=map-webui --timeout=120s -n ${NAMESPACE}
+      kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=kratos --timeout=120s -n ${NAMESPACE}
 
       # Port-forward services for E2E tests
-      kubectl port-forward -n ${NAMESPACE} svc/frontend 3000:80 &
+      kubectl port-forward -n ${NAMESPACE} svc/map-webui 3000:80 &
       FRONTEND_PF_PID=$!
-      kubectl port-forward -n ${NAMESPACE} svc/backend 8000:8000 &
+      kubectl port-forward -n ${NAMESPACE} svc/map-api 8000:80 &
       BACKEND_PF_PID=$!
       trap "kill $FRONTEND_PF_PID $BACKEND_PF_PID" EXIT
 
@@ -130,35 +122,8 @@ pipelines:
       npm install
       npm run test:e2e
 
-dev:
-  backend:
-    namespace: ${NAMESPACE}
-    labelSelector:
-      app.kubernetes.io/component: backend-template
-    ports:
-      - port: "8000:8000"
-    sync:
-      - path: ./fastapi-template:/app
-        excludePaths:
-          - .venv
-          - .python
-          - .git
-          - __pycache__
-          - "*.pyc"
-          - .ruff_cache
-          - .mypy_cache
-          - .pytest_cache
-  frontend:
-    namespace: ${NAMESPACE}
-    labelSelector:
-      app.kubernetes.io/component: frontend-template
-    ports:
-      - port: "5173:5173"
-    sync:
-      - path: ./react-template/src:/app/src
-      - path: ./react-template/public:/app/public
-      - path: ./react-template/index.html:/app/index.html
-        file: true
+# dev: section for map-api and map-webui is defined in services-generated.yaml (imported above)
+# using imageSelector which is more reliable than labelSelector
 
 commands:
   backend-only:
@@ -286,7 +251,7 @@ deployments:
     namespace: ${NAMESPACE}
     kubectl:
       manifests:
-        - fastapi-template/k8s/postgres-init-configmap.yaml
+        - k8s/postgres-init-configmap.yaml  # Local override with map_api database
         - fastapi-template/k8s/postgres-service.yaml
         - fastapi-template/k8s/postgres-statefulset.yaml
 
@@ -573,84 +538,5 @@ deployments:
             - host: api.${ROOT_DOMAIN}
               servicePort: 80
 
-  # Application Services (from services.yaml)
-  backend:
-    namespace: ${NAMESPACE}
-    helm:
-      chart:
-        name: component-chart
-        repo: https://charts.devspace.sh
-      values:
-        containers:
-          - name: api
-            image: image(backend):tag(backend)
-            imagePullPolicy: IfNotPresent
-            ports:
-              - containerPort: 8000
-            env:
-              - name: POSTGRES_USER
-                valueFrom:
-                  secretKeyRef:
-                    name: postgres-secret
-                    key: POSTGRES_USER
-              - name: POSTGRES_PASSWORD
-                valueFrom:
-                  secretKeyRef:
-                    name: postgres-secret
-                    key: POSTGRES_PASSWORD
-              - name: POSTGRES_DB
-                value: "app"
-              - name: APP_NAME
-                value: "backend-template"
-              - name: ENVIRONMENT
-                value: ${ENVIRONMENT}
-              - name: LOG_LEVEL
-                value: ${LOG_LEVEL}
-              - name: DATABASE_URL
-                value: postgresql+asyncpg://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres.${NAMESPACE}.svc.cluster.local:5432/app
-            readinessProbe:
-              httpGet:
-                path: /health
-                port: 8000
-              initialDelaySeconds: 5
-              periodSeconds: 10
-            livenessProbe:
-              httpGet:
-                path: /health
-                port: 8000
-              initialDelaySeconds: 10
-              periodSeconds: 20
-        service:
-          name: backend-template
-          ports:
-            - port: 8000
-        ingress:
-          ingressClass: traefik
-          tls: ${ROOT_DOMAIN}-tls
-          rules:
-            - host: api.${ROOT_DOMAIN}
-              servicePort: 8000
-
-  frontend:
-    namespace: ${NAMESPACE}
-    helm:
-      chart:
-        name: component-chart
-        repo: https://charts.devspace.sh
-      values:
-        containers:
-          - name: app
-            image: image(frontend):tag(frontend)
-            imagePullPolicy: IfNotPresent
-            ports:
-              - containerPort: 5173
-        service:
-          name: frontend-template
-          ports:
-            - port: 5173
-        ingress:
-          ingressClass: traefik
-          tls: ${ROOT_DOMAIN}-tls
-          rules:
-            - host: app.${ROOT_DOMAIN}
-              servicePort: 5173
+  # Application Services are imported from services-generated.yaml
+  # (generated from services.yaml via ./scripts/generate-service-config.sh)

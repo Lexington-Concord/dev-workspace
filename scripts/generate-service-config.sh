@@ -82,6 +82,7 @@ yq -r '.services | to_entries[] | select(.value.enabled == true) | @json' "$SERV
   path=$(echo "$service_json" | jq -r '.value.path')
   type=$(echo "$service_json" | jq -r '.value.type')
   database=$(echo "$service_json" | jq -r '.value.database // empty')
+  hostname=$(echo "$service_json" | jq -r '.value.hostname // empty')
 
   if [ "$type" = "backend" ]; then
     cat >> "$OUTPUT_FILE" << EOF
@@ -134,7 +135,13 @@ yq -r '.services | to_entries[] | select(.value.enabled == true) | @json' "$SERV
         service:
           ports:
             - port: 80
-              targetPort: 8000
+              containerPort: 8000
+        ingress:
+          ingressClass: traefik
+          tls: \${ROOT_DOMAIN}-tls
+          rules:
+            - host: ${hostname}.\${ROOT_DOMAIN}
+              servicePort: 80
 EOF
   elif [ "$type" = "frontend" ]; then
     cat >> "$OUTPUT_FILE" << EOF
@@ -154,7 +161,13 @@ EOF
         service:
           ports:
             - port: 80
-              targetPort: 5173
+              containerPort: 5173
+        ingress:
+          ingressClass: traefik
+          tls: \${ROOT_DOMAIN}-tls
+          rules:
+            - host: ${hostname}.\${ROOT_DOMAIN}
+              servicePort: 80
 EOF
   fi
 done
