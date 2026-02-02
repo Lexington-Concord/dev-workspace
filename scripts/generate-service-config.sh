@@ -195,6 +195,7 @@ yq -r '.services | to_entries[] | select(.value.enabled == true) | @json' "$SERV
       - path: ${path}:/app
         excludePaths:
           - .venv
+          - .python
           - .git
           - __pycache__
           - "*.pyc"

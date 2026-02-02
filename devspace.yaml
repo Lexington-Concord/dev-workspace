@@ -175,32 +175,42 @@ commands:
         docker build -f react-template/docker/Dockerfile --target prod -t ${FRONTEND_IMAGE}:prod react-template/
         echo "Production images built successfully"
   alembic-revision:
-    description: "Generate an Alembic migration (usage: devspace run alembic-revision -- 'message')"
+    description: "Generate an Alembic migration (usage: devspace run alembic-revision -- <service> 'message')"
     command: bash
     args:
       - -c
       - |
+        SERVICE="$1"
+        shift
         MESSAGE="${@}"
-        if [ -z "$MESSAGE" ]; then
-          echo "Usage: devspace run alembic-revision -- 'your message'" >&2
+        if [ -z "$SERVICE" ] || [ -z "$MESSAGE" ]; then
+          echo "Usage: devspace run alembic-revision -- <service> 'your message'" >&2
+          echo "Example: devspace run alembic-revision -- map-api 'add user table'" >&2
           exit 1
         fi
-        echo "Generating migration: $MESSAGE"
+        echo "Generating migration for $SERVICE: $MESSAGE"
         devspace enter \
           --container api \
           --namespace "${NAMESPACE}" \
-          --label-selector "app.kubernetes.io/component=backend-template" \
+          --label-selector "app.kubernetes.io/component=$SERVICE" \
           -- uv run alembic revision --autogenerate -m "$MESSAGE"
   alembic-upgrade:
-    description: "Run Alembic migrations in the backend"
+    description: "Run Alembic migrations (usage: devspace run alembic-upgrade -- <service>)"
     command: bash
     args:
       - -c
       - |
+        SERVICE="$1"
+        if [ -z "$SERVICE" ]; then
+          echo "Usage: devspace run alembic-upgrade -- <service>" >&2
+          echo "Example: devspace run alembic-upgrade -- map-api" >&2
+          exit 1
+        fi
+        echo "Running migrations for $SERVICE"
         devspace enter \
           --container api \
           --namespace "${NAMESPACE}" \
-          --label-selector "app.kubernetes.io/component=backend-template" \
+          --label-selector "app.kubernetes.io/component=$SERVICE" \
           -- sh -lc 'uv run alembic upgrade head'
   k3d-down:
     description: "Delete the local k3d cluster and clear all caches"
