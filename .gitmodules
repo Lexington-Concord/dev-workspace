@@ -11,3 +11,6 @@
 [submodule "mobile-template"]
 	path = mobile-template
 	url = git@github.com:mattwwarren/mobile-template.git
+[submodule "claude-skills"]
+	path = claude-skills
+	url = https://github.com/mattwwarren/claude-skills.git
