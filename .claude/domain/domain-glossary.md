@@ -6,6 +6,7 @@
 **Service-Specific Glossaries:**
 - [react-template.md](./react-template.md) - React/TypeScript tools (Vite, Biome, TanStack Query, MSW)
 - [fastapi-template.md](./fastapi-template.md) - Python tools (ruff, mypy, Alembic, SQLAlchemy)
+- [mobile-template.md](./mobile-template.md) - React Native/Expo tools (Expo Router, expo-secure-store)
 
 ---
 
@@ -158,6 +159,52 @@
 **Domain File**: [react-template.md](./react-template.md)
 
 **Location**: `meta-work/react-template/`
+
+---
+
+### mobile-template
+
+**Definition**: React Native (Expo) mobile template
+
+**Purpose**: Mobile application starting point for consuming FastAPI backends
+
+**Key Tech**: Expo ~52, React Native 0.76, TypeScript, Expo Router, TanStack Query, Biome
+
+**Domain File**: [mobile-template.md](./mobile-template.md)
+
+**Location**: `meta-work/mobile-template/`
+
+**Key Differences from react-template**:
+- No MSW (mock at API client level)
+- Token auth via `expo-secure-store` (not cookies)
+- No Dockerfile/Kubernetes (deploys to app stores)
+- `StyleSheet.create` (not Tailwind CSS)
+
+---
+
+### Expo
+
+**Definition**: React Native framework with managed workflow
+
+**Purpose**: Build iOS and Android apps from single TypeScript codebase without native code
+
+**Key Concepts**:
+- **Expo Go**: Development client app for testing on physical devices
+- **Expo Router**: File-based routing (like Next.js but for mobile)
+- **EAS (Expo Application Services)**: Cloud build and submission for app stores
+- **expo-secure-store**: Encrypted key-value storage using device keychain/keystore
+
+**Environment Variables**: Use `EXPO_PUBLIC_` prefix for client-side variables
+
+---
+
+### Bundle ID
+
+**Definition**: Unique app identifier for app stores (e.g., `com.example.myapp`)
+
+**Purpose**: Uniquely identifies an app in Apple App Store and Google Play
+
+**Format**: Reverse domain notation (e.g., `com.company.appname`)
 
 ---
 

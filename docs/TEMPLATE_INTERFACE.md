@@ -18,7 +18,7 @@ meta-work uses **Copier templates** to generate new services. Each template type
 | `worker` | `./worker-template` | Yes | Optional | 📋 Planned |
 | `library` | `./library-template` | No | No | 📋 Planned |
 | `cli` | `./cli-template` | No | No | 📋 Planned |
-| `mobile` | `./mobile-template` | Yes* | No | 📋 Planned |
+| `mobile` | `./mobile-template` | Yes* | No | ✅ Implemented |
 
 *Mobile deploys to app stores, not Kubernetes
 
@@ -136,6 +136,39 @@ Additional requirements:
     ├── public/
     └── index.html
 ```
+
+### Mobile Templates (type: mobile)
+
+Mobile templates differ from backend and frontend templates:
+
+- **No Dockerfile required** - mobile apps are not containerized
+- **No devspace.yaml required** - mobile apps are not deployed to Kubernetes
+- Mobile apps deploy to **app stores** (Apple App Store, Google Play), not Kubernetes
+
+Required files:
+
+```
+<template-name>/
+├── copier.yaml           # Copier configuration (REQUIRED)
+├── app.json              # Expo app configuration (REQUIRED)
+├── package.json          # Node.js project config (REQUIRED)
+├── app/                  # Expo Router directory (REQUIRED)
+│   ├── _layout.tsx       # Root layout
+│   └── index.tsx         # Home screen
+└── {{ project_slug }}/   # Templated source directory
+```
+
+#### copier.yaml Requirements (Mobile)
+
+In addition to the standard `project_name`, `project_slug`, and `port` variables, mobile templates require:
+
+```yaml
+bundle_id:
+  type: str
+  help: Reverse-domain bundle identifier (e.g., com.example.myapp)
+```
+
+The `bundle_id` is used in `app.json` for iOS (`ios.bundleIdentifier`) and Android (`android.package`) configuration.
 
 ## services.yaml Schema
 

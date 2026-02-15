@@ -50,7 +50,7 @@ The skill:
 | `worker` | `./worker-template` | Planned | Optional |
 | `library` | `./library-template` | Planned | No |
 | `cli` | `./cli-template` | Planned | No |
-| `mobile` | `./mobile-template` | Planned | No |
+| `mobile` | `./mobile-template` | Implemented | No |
 
 ## Creating an Implementation
 

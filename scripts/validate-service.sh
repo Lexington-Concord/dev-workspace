@@ -77,6 +77,9 @@ else
   elif [ "${SERVICE_TYPE:-}" = "frontend" ]; then
     required_files=("package.json")
     optional_files=("devspace.yaml" "docker/Dockerfile" "CLAUDE.md")
+  elif [ "${SERVICE_TYPE:-}" = "mobile" ]; then
+    required_files=("package.json" "app.json")
+    optional_files=("CLAUDE.md" "README.md")
   else
     required_files=()
     optional_files=()
@@ -137,7 +140,8 @@ if [ -n "${SERVICE_TYPE:-}" ]; then
 fi
 
 # Check if services-generated.yaml includes this service (if enabled)
-if [ "${ENABLED:-}" = "true" ]; then
+# Mobile services are not deployed to Kubernetes, skip this check
+if [ "${ENABLED:-}" = "true" ] && [ "${SERVICE_TYPE:-}" != "mobile" ]; then
   GENERATED_FILE="$ROOT_DIR/services-generated.yaml"
   if [ -f "$GENERATED_FILE" ]; then
     if grep -q "^  ${SERVICE_NAME}:" "$GENERATED_FILE"; then

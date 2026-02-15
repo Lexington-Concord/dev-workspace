@@ -8,3 +8,6 @@
 [submodule "global-claude/plans"]
 	path = global-claude/plans
 	url = file:///home/matthew/.claude/plans.git
+[submodule "mobile-template"]
+	path = mobile-template
+	url = git@github.com:mattwwarren/mobile-template.git
