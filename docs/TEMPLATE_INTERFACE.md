@@ -281,6 +281,32 @@ Checks performed:
 - No port conflicts
 - Included in services-generated.yaml (if enabled)
 
+## Template Quality Contract
+
+All templates (source and generated projects) must pass these quality gates:
+
+### Source Template
+
+- Zero lint violations (`biome check .` or `ruff check .`)
+- Zero type errors (`tsc --noEmit` or `mypy .`)
+- 100% test pass rate (`npm test` or `pytest`)
+- `scripts/templatize.sh` produces clean `.templatized/` output with zero hardcoded references
+
+### Generated Project (from Copier)
+
+- `copier copy .templatized /tmp/test --defaults --trust` succeeds
+- Post-generation tasks (`_tasks.py`) complete without errors
+- Zero lint violations
+- Zero type errors
+- 100% test pass rate
+
+### CI Enforcement
+
+Each template must have these GitHub Actions workflows:
+- `ci.yml` — lint + typecheck + test on push/PR
+- `validate-template.yml` — generate project from template, run quality gates
+- `publish-template.yml` — validate → templatize → publish to copier branch
+
 ## Examples
 
 ### Creating a Backend Service
