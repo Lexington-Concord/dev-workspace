@@ -47,6 +47,11 @@ yq -r '.services | to_entries[] | select(.value.enabled == true) | @json' "$SERV
   path=$(echo "$service_json" | jq -r '.value.path')
   type=$(echo "$service_json" | jq -r '.value.type')
 
+  # Mobile services are not deployed to Kubernetes
+  if [ "$type" = "mobile" ]; then
+    continue
+  fi
+
   if [ "$type" = "backend" ]; then
     cat >> "$OUTPUT_FILE" << EOF
   ${name}:
@@ -83,6 +88,11 @@ yq -r '.services | to_entries[] | select(.value.enabled == true) | @json' "$SERV
   type=$(echo "$service_json" | jq -r '.value.type')
   database=$(echo "$service_json" | jq -r '.value.database // empty')
   hostname=$(echo "$service_json" | jq -r '.value.hostname // empty')
+
+  # Mobile services are not deployed to Kubernetes
+  if [ "$type" = "mobile" ]; then
+    continue
+  fi
 
   if [ "$type" = "backend" ]; then
     cat >> "$OUTPUT_FILE" << EOF
@@ -184,6 +194,11 @@ yq -r '.services | to_entries[] | select(.value.enabled == true) | @json' "$SERV
   type=$(echo "$service_json" | jq -r '.value.type')
   dev_port=$(echo "$service_json" | jq -r '.value.dev_port')
 
+  # Mobile services are not deployed to Kubernetes
+  if [ "$type" = "mobile" ]; then
+    continue
+  fi
+
   if [ "$type" = "backend" ]; then
     cat >> "$OUTPUT_FILE" << EOF
   ${name}:
@@ -225,7 +240,7 @@ cat >> "$OUTPUT_FILE" << 'EOF'
 hooks:
 EOF
 
-yq -r '.services | to_entries[] | select(.value.enabled == true) | .key' "$SERVICES_FILE" | while read -r name; do
+yq -r '.services | to_entries[] | select(.value.enabled == true and .value.type != "mobile") | .key' "$SERVICES_FILE" | while read -r name; do
   cat >> "$OUTPUT_FILE" << EOF
   - events: ["after:build:${name}"]
     command: |-

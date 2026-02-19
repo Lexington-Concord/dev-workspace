@@ -237,6 +237,31 @@ commands:
       - -c
       - |
         devspace logs -l app.kubernetes.io/component=openapi-mcp --namespace ${NAMESPACE}
+  mobile-dev:
+    description: "Deploy backend services and start mobile Expo dev server"
+    command: bash
+    args:
+      - -c
+      - |
+        echo "Deploying backend services..."
+        devspace deploy
+
+        echo "Waiting for backend to be ready..."
+        kubectl wait --for=condition=ready pod \
+          -l app.kubernetes.io/name=map-api \
+          -n "${NAMESPACE}" --timeout=120s
+
+        echo "Port-forwarding API to localhost:8000..."
+        kubectl port-forward -n "${NAMESPACE}" svc/map-api 8000:80 &
+        PF_PID=$!
+        trap "kill $PF_PID 2>/dev/null" EXIT
+
+        # Wait for port-forward to establish
+        sleep 2
+
+        echo "Starting Expo dev server..."
+        cd mobile-template
+        EXPO_PUBLIC_API_URL=http://localhost:8000 npx expo start
   list-services:
     description: "List all services from services.yaml registry"
     command: bash

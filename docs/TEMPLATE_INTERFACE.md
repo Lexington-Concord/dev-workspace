@@ -18,7 +18,7 @@ meta-work uses **Copier templates** to generate new services. Each template type
 | `worker` | `./worker-template` | Yes | Optional | 📋 Planned |
 | `library` | `./library-template` | No | No | 📋 Planned |
 | `cli` | `./cli-template` | No | No | 📋 Planned |
-| `mobile` | `./mobile-template` | Yes* | No | 📋 Planned |
+| `mobile` | `./mobile-template` | Yes* | No | ✅ Implemented |
 
 *Mobile deploys to app stores, not Kubernetes
 
@@ -137,6 +137,39 @@ Additional requirements:
     └── index.html
 ```
 
+### Mobile Templates (type: mobile)
+
+Mobile templates differ from backend and frontend templates:
+
+- **No Dockerfile required** - mobile apps are not containerized
+- **No devspace.yaml required** - mobile apps are not deployed to Kubernetes
+- Mobile apps deploy to **app stores** (Apple App Store, Google Play), not Kubernetes
+
+Required files:
+
+```
+<template-name>/
+├── copier.yaml           # Copier configuration (REQUIRED)
+├── app.json              # Expo app configuration (REQUIRED)
+├── package.json          # Node.js project config (REQUIRED)
+├── app/                  # Expo Router directory (REQUIRED)
+│   ├── _layout.tsx       # Root layout
+│   └── index.tsx         # Home screen
+└── {{ project_slug }}/   # Templated source directory
+```
+
+#### copier.yaml Requirements (Mobile)
+
+In addition to the standard `project_name`, `project_slug`, and `port` variables, mobile templates require:
+
+```yaml
+bundle_id:
+  type: str
+  help: Reverse-domain bundle identifier (e.g., com.example.myapp)
+```
+
+The `bundle_id` is used in `app.json` for iOS (`ios.bundleIdentifier`) and Android (`android.package`) configuration.
+
 ## services.yaml Schema
 
 Templates register services with this schema:
@@ -247,6 +280,32 @@ Checks performed:
 - Port in valid range
 - No port conflicts
 - Included in services-generated.yaml (if enabled)
+
+## Template Quality Contract
+
+All templates (source and generated projects) must pass these quality gates:
+
+### Source Template
+
+- Zero lint violations (`biome check .` or `ruff check .`)
+- Zero type errors (`tsc --noEmit` or `mypy .`)
+- 100% test pass rate (`npm test` or `pytest`)
+- `scripts/templatize.sh` produces clean `.templatized/` output with zero hardcoded references
+
+### Generated Project (from Copier)
+
+- `copier copy .templatized /tmp/test --defaults --trust` succeeds
+- Post-generation tasks (`_tasks.py`) complete without errors
+- Zero lint violations
+- Zero type errors
+- 100% test pass rate
+
+### CI Enforcement
+
+Each template must have these GitHub Actions workflows:
+- `ci.yml` — lint + typecheck + test on push/PR
+- `validate-template.yml` — generate project from template, run quality gates
+- `publish-template.yml` — validate → templatize → publish to copier branch
 
 ## Examples
 

@@ -29,6 +29,11 @@ services:
     hostname: app
     dev_port: 5173
     enabled: false
+  mobile-template:
+    path: ./mobile-template
+    type: mobile
+    dev_port: 8081
+    enabled: false
   # Application services
   map-api:
     path: ./services/map-api

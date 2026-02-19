@@ -29,6 +29,18 @@ npm run lint               # Biome lint
 ```
 See [react-template.md](./react-template.md) for full command reference.
 
+### Mobile (mobile-template)
+```bash
+npx expo start             # Start Expo dev server
+npx expo start --ios       # Start iOS simulator
+npx expo start --android   # Start Android emulator
+npm test                   # Run Jest tests
+npm run lint               # Biome lint
+npm run typecheck          # TypeScript check
+npm run generate:types     # Generate types from OpenAPI spec
+```
+See [mobile-template.md](./mobile-template.md) for full command reference.
+
 ---
 
 ## Shared Infrastructure

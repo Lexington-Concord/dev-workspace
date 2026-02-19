@@ -12,6 +12,7 @@ SERVICES_DIR="$ROOT_DIR/services"
 # Template sources - use released templates from GitHub by default
 BACKEND_TEMPLATE_REPO="gh:mattwwarren/fastapi-template"
 FRONTEND_TEMPLATE_REPO="gh:mattwwarren/react-template"
+MOBILE_TEMPLATE_REPO="gh:mattwwarren/mobile-template"
 TEMPLATE_REF="copier"  # Branch with properly escaped templates
 
 # Parse arguments
@@ -30,16 +31,16 @@ while [[ $# -gt 0 ]]; do
       USE_LOCAL="true"
       shift
       ;;
-    backend|frontend)
+    backend|frontend|mobile)
       SERVICE_TYPE="$1"
       shift
       ;;
     -h|--help)
-      echo "Usage: $0 <service-name> [backend|frontend] [--port <port>] [--local]"
+      echo "Usage: $0 <service-name> [backend|frontend|mobile] [--port <port>] [--local]"
       echo ""
       echo "Arguments:"
-      echo "  service-name      Name of the service (e.g., user-service)"
-      echo "  backend|frontend  Type of service (default: backend)"
+      echo "  service-name              Name of the service (e.g., user-service)"
+      echo "  backend|frontend|mobile   Type of service (default: backend)"
       echo "  --port <port>     Dev port for local port forwarding"
       echo "  --local           Use local template (for template development only)"
       echo ""
@@ -49,6 +50,7 @@ while [[ $# -gt 0 ]]; do
       echo "Examples:"
       echo "  $0 user-service backend --port 8001"
       echo "  $0 admin-ui frontend --port 5174"
+      echo "  $0 my-app mobile --port 8081"
       echo "  $0 test-svc backend --local  # For template development"
       exit 0
       ;;
@@ -66,7 +68,7 @@ done
 
 if [ -z "$SERVICE_NAME" ]; then
   echo "ERROR: Service name required" >&2
-  echo "Usage: $0 <service-name> [backend|frontend] [--port <port>]" >&2
+  echo "Usage: $0 <service-name> [backend|frontend|mobile] [--port <port>]" >&2
   exit 1
 fi
 
@@ -109,6 +111,10 @@ if [ "$SERVICE_TYPE" = "backend" ]; then
   TEMPLATE_REPO="$BACKEND_TEMPLATE_REPO"
   LOCAL_TEMPLATE_DIR="$ROOT_DIR/fastapi-template"
   DEFAULT_PORT=8000
+elif [ "$SERVICE_TYPE" = "mobile" ]; then
+  TEMPLATE_REPO="$MOBILE_TEMPLATE_REPO"
+  LOCAL_TEMPLATE_DIR="$ROOT_DIR/mobile-template"
+  DEFAULT_PORT=8081
 else
   TEMPLATE_REPO="$FRONTEND_TEMPLATE_REPO"
   LOCAL_TEMPLATE_DIR="$ROOT_DIR/react-template"
@@ -202,6 +208,13 @@ if [ "$SERVICE_TYPE" = "backend" ]; then
     \"database\": \"$DB_NAME\",
     \"enabled\": true
   }" "$SERVICES_FILE"
+elif [ "$SERVICE_TYPE" = "mobile" ]; then
+  yq -i ".services[\"$SERVICE_NAME\"] = {
+    \"path\": \"./services/$SERVICE_NAME\",
+    \"type\": \"mobile\",
+    \"dev_port\": $DEV_PORT,
+    \"enabled\": true
+  }" "$SERVICES_FILE"
 else
   yq -i ".services[\"$SERVICE_NAME\"] = {
     \"path\": \"./services/$SERVICE_NAME\",
@@ -232,21 +245,30 @@ echo ""
 echo "  1. Review and customize the generated service:"
 echo "     cd services/$SERVICE_NAME"
 echo ""
-echo "  2. Start all services (recommended):"
-echo "     cd $ROOT_DIR && devspace dev"
-echo ""
-echo "  3. Or start this service in isolation:"
-echo "     cd services/$SERVICE_NAME && devspace dev"
-echo ""
-echo "  4. Access via Traefik:"
-echo "     https://$SERVICE_NAME.\${ROOT_DOMAIN}"
-echo ""
-echo "  5. Or via direct port:"
-echo "     http://localhost:$DEV_PORT"
-echo ""
-if [ "$SERVICE_TYPE" = "backend" ]; then
-  echo "  For backend services, create database after devspace dev is running:"
-  echo "     kubectl exec -it postgres -- createdb $DB_NAME"
-  echo "     devspace run alembic-upgrade"
+if [ "$SERVICE_TYPE" = "mobile" ]; then
+  echo "  2. Install dependencies and start Expo dev server:"
+  echo "     cd services/$SERVICE_NAME && npm install && npx expo start"
   echo ""
+  echo "  Note: Mobile services are not deployed to Kubernetes."
+  echo "  They run locally via Expo and deploy to app stores."
+  echo ""
+else
+  echo "  2. Start all services (recommended):"
+  echo "     cd $ROOT_DIR && devspace dev"
+  echo ""
+  echo "  3. Or start this service in isolation:"
+  echo "     cd services/$SERVICE_NAME && devspace dev"
+  echo ""
+  echo "  4. Access via Traefik:"
+  echo "     https://$SERVICE_NAME.\${ROOT_DOMAIN}"
+  echo ""
+  echo "  5. Or via direct port:"
+  echo "     http://localhost:$DEV_PORT"
+  echo ""
+  if [ "$SERVICE_TYPE" = "backend" ]; then
+    echo "  For backend services, create database after devspace dev is running:"
+    echo "     kubectl exec -it postgres -- createdb $DB_NAME"
+    echo "     devspace run alembic-upgrade"
+    echo ""
+  fi
 fi

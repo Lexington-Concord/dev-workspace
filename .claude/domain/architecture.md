@@ -15,6 +15,7 @@
 **Service Templates**:
 - **react-template** - React frontend (Vite, TypeScript, TanStack Query)
 - **fastapi-template** - Python backend (FastAPI, SQLAlchemy, Alembic)
+- **mobile-template** - React Native mobile (Expo, TypeScript, TanStack Query)
 
 ---
 
@@ -44,6 +45,7 @@ None - this is a pure configuration repository.
 **Service Templates (submodules)**:
 - [react-template](./react-template.md) - React frontend, consumes OpenAPI spec
 - [fastapi-template](./fastapi-template.md) - FastAPI backend, exports OpenAPI spec
+- [mobile-template](./mobile-template.md) - React Native mobile, consumes OpenAPI spec
 
 **Future Services** consume configuration via:
 1. **Symlinks** (preferred) - `.claude/` directory symlinked from each service
@@ -221,6 +223,43 @@ react-template → npm run generate:types → @/api/generated/types.ts
 
 ---
 
+### ADR-005: React Native (Expo) for Mobile Template (2026-02-14)
+
+**Status**: Accepted
+
+**Context**:
+- Need mobile template to demonstrate mobile client consuming FastAPI APIs
+- Must support both iOS and Android from single codebase
+- Should share patterns (TypeScript, TanStack Query, OpenAPI types) with react-template
+- Must work with agentic development workflow (Claude Code)
+
+**Decision**:
+React Native with Expo managed workflow.
+
+**Rationale**:
+- TypeScript reuse with react-template (same language, same patterns)
+- TanStack Query + OpenAPI type generation transfers directly
+- Expo managed workflow eliminates native build complexity
+- Strongest agentic code generation support among mobile frameworks
+- Large ecosystem and community
+
+**Alternatives Considered**:
+1. **Flutter** - Rejected: Different language (Dart), immature websocket/graphics support reported
+2. **Kotlin Multiplatform** - Deferred: Promising but different language, different patterns, less agentic support
+3. **Native (Swift/Kotlin)** - Rejected: Two codebases, no pattern reuse with web templates
+
+**Consequences**:
+- ✅ Positive: Maximum code/pattern reuse with react-template
+- ✅ Positive: Single codebase for iOS + Android
+- ✅ Positive: Fast development with hot reload
+- ⚠️ Neutral: Performance slightly below native for graphics-heavy apps
+- ❌ Negative: Native module limitations in managed workflow (mitigated by Expo's extensive SDK)
+
+**Key Difference from Other Templates**:
+Mobile apps deploy to app stores, not Kubernetes. No Dockerfile, no devspace.yaml. The app runs on developer devices/simulators via Expo.
+
+---
+
 ## Code Organization
 
 ### Directory Structure
@@ -271,7 +310,8 @@ workspace-template/
 ├── specs/
 │   └── openapi.json         # Shared OpenAPI spec (exported by backend)
 ├── fastapi-template/        # Git submodule (Python backend template)
-└── react-template/          # Git submodule (React frontend template)
+├── react-template/          # Git submodule (React frontend template)
+└── mobile-template/         # React Native mobile template (Expo)
 ```
 
 ### Layer Responsibilities
