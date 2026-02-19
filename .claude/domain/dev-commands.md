@@ -57,7 +57,7 @@ devspace run add-service -- billing-service backend --port 8002
 **Service registry structure:**
 ```yaml
 services:
-  backend-template:
+  fastapi-template:
     path: ./fastapi-template
     type: backend
     hostname: api              # → api.${ROOT_DOMAIN}

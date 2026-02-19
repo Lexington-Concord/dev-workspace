@@ -26,7 +26,7 @@ When you create a microservice using `/init-microservice`, that service will hav
 
 ### Example Microservice Database Schema
 
-A FastAPI microservice created from backend-template might have:
+A FastAPI microservice created from fastapi-template might have:
 
 **Database**: PostgreSQL
 **ORM**: SQLAlchemy
@@ -56,7 +56,7 @@ In Phase 2 (Weeks 3-4), the **Database Schema MCP** will provide **live schema i
 
 ---
 
-**Last Updated**: 2026-01-05 (Day 4 - Phase 1.4)
+**Last Updated**: 2026-01-25
 **Maintainer**: Matthew / workspace-template team
 
 *This placeholder demonstrates the memory system structure.*

@@ -179,11 +179,8 @@ Build **4 custom MCP servers** in Phase 2 (TypeScript):
 
 **Implementation Notes**:
 - TypeScript chosen for MCP servers (industry standard, better tooling)
-- Phase 0: Learn TypeScript + MCP SDK basics (3-5 days)
 - Each MCP is independently valuable
 - Graceful degradation if MCP server is down
-
-**Status**: Planning complete, implementation starts Phase 2 (Weeks 3-4)
 
 ---
 
@@ -434,18 +431,9 @@ Not applicable (configuration repository).
 
 ## Future Improvements
 
-### Planned (Phase 2-3)
-
-- [x] Phase 1: Memory system (Days 1-10) - **IN PROGRESS**
-- [ ] Phase 2: Database Schema MCP (Weeks 3-4)
-- [ ] Phase 2: Service Monitor MCP (Weeks 3-4)
-- [ ] Phase 3: CI Runner MCP (Weeks 5-6)
-- [ ] Phase 3: Dependency Graph MCP (Weeks 7-8)
-- [ ] Phase 4: Federated Memory MCP (Weeks 9-10)
-
 ### Under Consideration
 
-- Semantic search for `/recall` (Phase 3+)
+- Semantic search for `/recall`
 - Auto-update memory files from conversations (enhance `/remember`)
 - Integration with IDE (VS Code extension improvements)
 - Template versioning for backward compatibility

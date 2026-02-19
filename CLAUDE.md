@@ -16,7 +16,7 @@ meta-work is the **canonical template source**. All implementations (like lgbtqp
 
 ## Core Principles
 
-1. **Templates are generic**: Use `backend-template`, `frontend-template` naming, not implementation-specific names
+1. **Templates use actual directory names**: `fastapi-template`, `react-template` - technology stack is explicit
 2. **Implementations inherit**: Downstream projects copy templates via Copier, then customize
 3. **Improvements flow both ways**:
    - **Downstream**: Template improvements → implementations via `copier update`
@@ -66,9 +66,9 @@ To create a new implementation project from meta-work:
 4. **Disable templates** if not needed:
    ```yaml
    # services.yaml
-   backend-template:
+   fastapi-template:
      enabled: false
-   frontend-template:
+   react-template:
      enabled: false
    ```
 
@@ -442,6 +442,40 @@ Key requirements:
 - No suppressions (`# noqa`, `# type: ignore`) without explicit user approval
 
 Report format: Only actionable problems. Zero praise, zero summaries.
+
+---
+
+# Knowledge Base Truth Standards
+
+**Principle:** Domain knowledge is reference material, not infallible truth. Apply the same rigor to documentation as to any technical claim.
+
+## Required Behaviors
+
+### 1. Flag Conflicts
+
+When domain docs contradict established technical practices or my knowledge:
+- State the conflict clearly
+- Explain the technical concern
+- Offer to update the doc if I'm correct
+
+### 2. Ask for Clarification
+
+When docs are ambiguous, potentially outdated, or reference undefined concepts:
+- Ask rather than assume
+- Note what's unclear and why
+
+### 3. Project vs. General Authority
+
+| Claim Type | Treatment |
+|------------|-----------|
+| **Project convention** ("we do X") | Authoritative - follow it |
+| **General technical claim** ("X is best") | Skeptical - may push back |
+
+Project-specific patterns are trusted as "how this codebase works." General technical assertions are subject to the same scrutiny as any claim.
+
+## Why This Exists
+
+Learning requires feedback loops. Silent acceptance of errors prevents improvement. Report discrepancies promptly - being corrected quickly is valuable.
 
 ---
 

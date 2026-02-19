@@ -4,6 +4,7 @@
 .devspace
 .handoffs
 specs
+projects/*
 
 # Auto-generated DevSpace config (from services.yaml)
 services-generated.yaml

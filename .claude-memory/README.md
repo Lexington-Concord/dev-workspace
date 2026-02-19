@@ -228,7 +228,7 @@ Captures learnings from conversation into memory files.
 Bootstrap a new microservice from template.
 
 **Features**:
-- Copies backend-template structure
+- Copies fastapi-template or react-template structure
 - Sets up `.claude/domain/` with memory templates
 - Initializes git repository
 - Configures service-specific settings

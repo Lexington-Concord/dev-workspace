@@ -91,7 +91,7 @@ When you generate a service from fastapi-template or react-template using Copier
 ```yaml
 # services.yaml structure
 services:
-  backend-template:
+  fastapi-template:
     path: ./fastapi-template
     type: backend
     hostname: api              # → api.${ROOT_DOMAIN}

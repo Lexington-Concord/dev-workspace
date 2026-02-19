@@ -74,7 +74,7 @@ Root workspace composes variables that services inherit:
 # Root devspace.yaml
 vars:
   BACKEND_IMAGE:
-    default: "${CLUSTER_NAME}/backend-template"
+    default: "${CLUSTER_NAME}/fastapi-template"
     source: env
   DATABASE_URL:
     value: postgresql+asyncpg://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres.${NAMESPACE}.svc.cluster.local:5432/${POSTGRES_DB}
@@ -138,13 +138,13 @@ Services are registered in `services.yaml`:
 
 ```yaml
 # services.yaml
-backend-template:
+fastapi-template:
   enabled: true
   type: backend
   port: 8000
   template: ./fastapi-template
 
-frontend-template:
+react-template:
   enabled: true
   type: frontend
   port: 5173
@@ -181,11 +181,11 @@ Components use consistent label selectors:
 ```yaml
 # For devspace enter/logs commands
 labelSelector:
-  app.kubernetes.io/component: backend-template
+  app.kubernetes.io/component: fastapi-template
 
 # For kubectl wait
 kubectl wait --for=condition=ready pod \
-  -l app.kubernetes.io/component=backend-template \
+  -l app.kubernetes.io/component=fastapi-template \
   --timeout=120s
 ```
 
@@ -234,7 +234,7 @@ DATABASE_URL: postgresql+asyncpg://$(USER):$(PASS)@postgres.ns.svc:5432/db
 
 **Bad:** Hardcoded service names
 ```yaml
-url: "http://backend-template.warren-enterprises-ltd.svc.cluster.local"
+url: "http://fastapi-template.warren-enterprises-ltd.svc.cluster.local"
 ```
 
 **Good:** Composed from variables
@@ -277,13 +277,13 @@ pipelines:
 devspace list
 
 # View service logs
-devspace logs backend-template
+devspace logs fastapi-template
 
 # Enter container shell
-devspace enter backend-template
+devspace enter fastapi-template
 
 # Restart service
-devspace restart backend-template
+devspace restart fastapi-template
 
 # Full rebuild
 devspace purge && devspace dev
@@ -293,6 +293,6 @@ devspace purge && devspace dev
 
 ## Related Documentation
 
-- [DEVSPACE-GUIDE.md](../.claude/guides/DEVSPACE-GUIDE.md) - Full DevSpace guide
-- [TROUBLESHOOTING.md](../.claude/guides/TROUBLESHOOTING.md) - Common issues
+- [DEVSPACE-GUIDE.md](../guides/DEVSPACE-GUIDE.md) - Full DevSpace guide
+- [TROUBLESHOOTING.md](../guides/TROUBLESHOOTING.md) - Common issues
 - [services.yaml](../../services.yaml) - Service registry

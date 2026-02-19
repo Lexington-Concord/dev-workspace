@@ -143,7 +143,7 @@ service-name/
 │       ├── architecture.md      (design decisions)
 │       └── common-mistakes.md   (lessons learned)
 ├── README.md
-└── (optional backend-template files)
+└── (optional fastapi-template files)
 ```
 
 **Benefits**:

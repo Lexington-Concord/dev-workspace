@@ -282,52 +282,6 @@
 
 ---
 
-## Phase Terminology
-
-### Phase 1: Foundation (Weeks 1-2)
-
-**Goal**: Memory system + core skills
-
-**Deliverables**:
-- Memory templates created
-- `/domain-context`, `/recall`, `/init-microservice`, `/remember` skills
-- Populated memory files for workspace-template
-- Git workflow validated
-
-**Status**: Day 4 of 10 (in progress)
-
----
-
-### Phase 2: MCP Servers (Weeks 3-6)
-
-**Goal**: Live context via MCP servers
-
-**Deliverables**:
-- Database Schema MCP (replaces static schema.md)
-- Service Monitor MCP (running services, logs, OpenAPI)
-- CI Runner MCP (tests, linting, watch mode)
-- Service Dependency Graph MCP (relationships, contracts)
-
-**Status**: Planned (starts after Phase 1 complete)
-
-**Prerequisites**: TypeScript learning (Phase 0)
-
----
-
-### Phase 3+: Advanced Features (Weeks 7+)
-
-**Goal**: Enhanced automation and knowledge sharing
-
-**Planned**:
-- Federated Memory MCP (knowledge sharing across developer systems)
-- Cross-repo workflow skills
-- Semantic search for `/recall`
-- Secret management (gopass integration)
-
-**Status**: Deferred until Phase 2 complete
-
----
-
 ## Acronyms & Abbreviations
 
 - **MCP**: Model Context Protocol
@@ -368,11 +322,6 @@
 - [Worktree](#worktree)
 - [Parallel Agent Execution](#parallel-agent-execution)
 - [Code Review Standards](#code-review-standards)
-
-**Project Phases**:
-- [Phase 1: Foundation](#phase-1-foundation-weeks-1-2)
-- [Phase 2: MCP Servers](#phase-2-mcp-servers-weeks-3-6)
-- [Phase 3+: Advanced Features](#phase-3-advanced-features-weeks-7)
 
 ---
 
