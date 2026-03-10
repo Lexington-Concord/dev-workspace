@@ -83,8 +83,8 @@
       "Bash(./scripts/add-service.sh:*)"
     ],
     "deny": [
-      "Write(../**/alembic/versions/*.py)",
-      "Edit(../**/alembic/versions/*.py)",
+      "Write(**/alembic/versions/*.py)",
+      "Edit(**/alembic/versions/*.py)",
       "Bash(mypy:*)",
       "Bash(python -m:*)",
       "Bash(ruff:*)"

@@ -9,7 +9,22 @@
       "Bash(~/.claude/scripts/domain_freshness.py:*)",
       "Bash(yq:*)",
       "Bash(test:*)",
-      "Bash(./scripts/validate-service.sh:*)"
+      "Bash(./scripts/validate-service.sh:*)",
+      "Bash(uv run --with ruff:*)",
+      "Bash(uv run --with mypy:*)",
+      "Bash(npm install:*)",
+      "Bash(npx jest:*)",
+      "Bash(npx vitest:*)",
+      "Bash(git -C mobile-template diff:*)",
+      "Bash(git -C react-template diff:*)",
+      "Bash(git -C worker-template diff:*)",
+      "Bash(git -C mobile-template log:*)",
+      "Bash(git -C react-template log:*)",
+      "Bash(git -C worker-template log:*)",
+      "Bash(git -C fastapi-template show:*)",
+      "Bash(git -C /home/matthew/workspace/companies/commonwealth-minutes/react-template diff:*)",
+      "Bash(git -C /home/matthew/workspace/companies/commonwealth-minutes/mobile-template diff:*)",
+      "Bash(git branch:*)"
     ],
     "ask": []
   },
