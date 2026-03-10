@@ -15,7 +15,7 @@ meta-work uses **Copier templates** to generate new services. Each template type
 |------|-----------|------------|----------|--------|
 | `backend` | `./fastapi-template` | Yes | Yes | ✅ Implemented |
 | `frontend` | `./react-template` | Yes | No | ✅ Implemented |
-| `worker` | `./worker-template` | Yes | Optional | 📋 Planned |
+| `worker` | `./worker-template` | Yes | Optional | ✅ Implemented |
 | `library` | `./library-template` | No | No | 📋 Planned |
 | `cli` | `./cli-template` | No | No | 📋 Planned |
 | `mobile` | `./mobile-template` | Yes* | No | ✅ Implemented |
@@ -136,6 +136,24 @@ Additional requirements:
     ├── public/
     └── index.html
 ```
+
+### Worker Template Requirements
+
+**Required files:**
+- `copier.yaml` with variables: `project_name`, `project_slug`, `port`, `multi_tenant`, `enable_metrics`, `enable_scheduler`, `database_enabled`
+- `Dockerfile` (same base as backend)
+- `devspace.yaml` (dual-mode: standalone + dependency)
+- `pyproject.toml` with TaskIQ dependencies
+- `alembic/` for database migrations (if database_enabled)
+- Health endpoint: `GET /health` returning `{"status": "healthy"}` on port 8080
+- Health endpoint: `GET /ready` returning `{"status": "ready"}` on port 8080
+
+**Key differences from backend:**
+- No HTTP API routes (health server only)
+- No ingress in Kubernetes deployment
+- Requires RabbitMQ and Redis infrastructure
+- Uses TaskIQ for task processing (not uvicorn for HTTP)
+- Health server on port 8080 (not 8000)
 
 ### Mobile Templates (type: mobile)
 

@@ -14,3 +14,6 @@
 [submodule "claude-skills"]
 	path = claude-skills
 	url = https://github.com/mattwwarren/claude-skills.git
+[submodule "worker-template"]
+	path = worker-template
+	url = git@github.com:mattwwarren/worker-template.git

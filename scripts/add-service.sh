@@ -13,6 +13,7 @@ SERVICES_DIR="$ROOT_DIR/services"
 BACKEND_TEMPLATE_REPO="gh:mattwwarren/fastapi-template"
 FRONTEND_TEMPLATE_REPO="gh:mattwwarren/react-template"
 MOBILE_TEMPLATE_REPO="gh:mattwwarren/mobile-template"
+WORKER_TEMPLATE_REPO="gh:mattwwarren/worker-template"
 TEMPLATE_REF="copier"  # Branch with properly escaped templates
 
 # Parse arguments
@@ -31,16 +32,16 @@ while [[ $# -gt 0 ]]; do
       USE_LOCAL="true"
       shift
       ;;
-    backend|frontend|mobile)
+    backend|frontend|mobile|worker)
       SERVICE_TYPE="$1"
       shift
       ;;
     -h|--help)
-      echo "Usage: $0 <service-name> [backend|frontend|mobile] [--port <port>] [--local]"
+      echo "Usage: $0 <service-name> [backend|frontend|mobile|worker] [--port <port>] [--local]"
       echo ""
       echo "Arguments:"
-      echo "  service-name              Name of the service (e.g., user-service)"
-      echo "  backend|frontend|mobile   Type of service (default: backend)"
+      echo "  service-name                      Name of the service (e.g., user-service)"
+      echo "  backend|frontend|mobile|worker    Type of service (default: backend)"
       echo "  --port <port>     Dev port for local port forwarding"
       echo "  --local           Use local template (for template development only)"
       echo ""
@@ -115,6 +116,10 @@ elif [ "$SERVICE_TYPE" = "mobile" ]; then
   TEMPLATE_REPO="$MOBILE_TEMPLATE_REPO"
   LOCAL_TEMPLATE_DIR="$ROOT_DIR/mobile-template"
   DEFAULT_PORT=8081
+elif [ "$SERVICE_TYPE" = "worker" ]; then
+  TEMPLATE_REPO="$WORKER_TEMPLATE_REPO"
+  LOCAL_TEMPLATE_DIR="$ROOT_DIR/worker-template"
+  DEFAULT_PORT=8080
 else
   TEMPLATE_REPO="$FRONTEND_TEMPLATE_REPO"
   LOCAL_TEMPLATE_DIR="$ROOT_DIR/react-template"
@@ -166,7 +171,7 @@ echo "  Name:     $SERVICE_NAME"
 echo "  Type:     $SERVICE_TYPE"
 echo "  Path:     ./services/$SERVICE_NAME"
 echo "  Port:     $DEV_PORT"
-[ "$SERVICE_TYPE" = "backend" ] && echo "  Database: ${SERVICE_NAME//-/_}"
+[ "$SERVICE_TYPE" = "backend" ] || [ "$SERVICE_TYPE" = "worker" ] && echo "  Database: ${SERVICE_NAME//-/_}"
 echo "========================================"
 echo ""
 
@@ -213,6 +218,14 @@ elif [ "$SERVICE_TYPE" = "mobile" ]; then
     \"path\": \"./services/$SERVICE_NAME\",
     \"type\": \"mobile\",
     \"dev_port\": $DEV_PORT,
+    \"enabled\": true
+  }" "$SERVICES_FILE"
+elif [ "$SERVICE_TYPE" = "worker" ]; then
+  yq -i ".services[\"$SERVICE_NAME\"] = {
+    \"path\": \"./services/$SERVICE_NAME\",
+    \"type\": \"worker\",
+    \"dev_port\": $DEV_PORT,
+    \"database\": \"$DB_NAME\",
     \"enabled\": true
   }" "$SERVICES_FILE"
 else
@@ -269,6 +282,11 @@ else
     echo "  For backend services, create database after devspace dev is running:"
     echo "     kubectl exec -it postgres -- createdb $DB_NAME"
     echo "     devspace run alembic-upgrade"
+    echo ""
+  fi
+  if [ "$SERVICE_TYPE" = "worker" ]; then
+    echo "  For worker services, ensure RabbitMQ and Redis are running."
+    echo "     See devspace.yaml for infrastructure setup."
     echo ""
   fi
 fi

@@ -34,6 +34,11 @@ services:
     type: mobile
     dev_port: 8081
     enabled: false
+  worker-template:
+    path: ./worker-template
+    type: worker
+    dev_port: 8082
+    enabled: false
   # Application services
   map-api:
     path: ./services/map-api

@@ -47,7 +47,7 @@ The skill:
 |------|----------|--------|----------|
 | `backend` | `./fastapi-template` | Implemented | Yes |
 | `frontend` | `./react-template` | Implemented | No |
-| `worker` | `./worker-template` | Planned | Optional |
+| `worker` | `./worker-template` | Implemented | Optional |
 | `library` | `./library-template` | Planned | No |
 | `cli` | `./cli-template` | Planned | No |
 | `mobile` | `./mobile-template` | Implemented | No |

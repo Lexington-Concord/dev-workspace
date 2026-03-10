@@ -73,6 +73,16 @@ EOF
     target: dev
     skipPush: true
 EOF
+  elif [ "$type" = "worker" ]; then
+    cat >> "$OUTPUT_FILE" << EOF
+  ${name}:
+    image: ${name}
+    tags:
+      - dev
+    dockerfile: ${path}/Dockerfile
+    context: ${path}
+    skipPush: true
+EOF
   fi
 done
 
@@ -179,6 +189,63 @@ EOF
             - host: ${hostname}.\${ROOT_DOMAIN}
               servicePort: 80
 EOF
+  elif [ "$type" = "worker" ]; then
+    cat >> "$OUTPUT_FILE" << EOF
+  ${name}:
+    namespace: \${NAMESPACE}
+    helm:
+      chart:
+        name: component-chart
+        repo: https://charts.devspace.sh
+      values:
+        containers:
+          - name: worker
+            image: \${runtime.images.${name}.image}:\${runtime.images.${name}.tag}
+            imagePullPolicy: IfNotPresent
+            ports:
+              - containerPort: 8080
+            env:
+              - name: POSTGRES_USER
+                valueFrom:
+                  secretKeyRef:
+                    name: postgres-secret
+                    key: POSTGRES_USER
+              - name: POSTGRES_PASSWORD
+                valueFrom:
+                  secretKeyRef:
+                    name: postgres-secret
+                    key: POSTGRES_PASSWORD
+              - name: POSTGRES_DB
+                value: "${database:-app}"
+              - name: APP_NAME
+                value: "${name}"
+              - name: ENVIRONMENT
+                value: \${ENVIRONMENT}
+              - name: LOG_LEVEL
+                value: \${LOG_LEVEL}
+              - name: DATABASE_URL
+                value: postgresql+asyncpg://\$(POSTGRES_USER):\$(POSTGRES_PASSWORD)@postgres.\${NAMESPACE}.svc.cluster.local:5432/${database:-app}
+              - name: RABBITMQ_URL
+                value: amqp://guest:guest@rabbitmq.\${NAMESPACE}.svc.cluster.local:5672/
+              - name: REDIS_URL
+                value: redis://redis.\${NAMESPACE}.svc.cluster.local:6379/0
+            readinessProbe:
+              httpGet:
+                path: /health
+                port: 8080
+              initialDelaySeconds: 5
+              periodSeconds: 10
+            livenessProbe:
+              httpGet:
+                path: /health
+                port: 8080
+              initialDelaySeconds: 10
+              periodSeconds: 20
+        service:
+          ports:
+            - port: 8080
+              containerPort: 8080
+EOF
   fi
 done
 
@@ -230,6 +297,25 @@ EOF
       - path: ${path}/public:/app/public
       - path: ${path}/index.html:/app/index.html
         file: true
+EOF
+  elif [ "$type" = "worker" ]; then
+    cat >> "$OUTPUT_FILE" << EOF
+  ${name}:
+    namespace: \${NAMESPACE}
+    imageSelector: ${name}:dev
+    ports:
+      - port: "${dev_port}:8080"
+    sync:
+      - path: ${path}:/app
+        excludePaths:
+          - .venv
+          - .python
+          - .git
+          - __pycache__
+          - "*.pyc"
+          - .ruff_cache
+          - .mypy_cache
+          - .pytest_cache
 EOF
   fi
 done
