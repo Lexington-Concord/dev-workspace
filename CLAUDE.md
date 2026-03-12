@@ -433,6 +433,60 @@ DATABASE_URL: postgresql://$(USER):$(PASS)@$(HOST)/$(DB)
 
 ---
 
+# Deferred Work Policy
+
+**Every deferred work item gets a ticket.** No exceptions.
+
+When work is identified but intentionally skipped — due to scope, time, or complexity — file a ticket immediately, inline during the session. Do not batch deferred items for later.
+
+## When to File
+
+- **During development**: "This is out of scope" / "We should also do X but not now"
+- **During debug**: Issue found but not the current bug being fixed
+- **During review**: Code smell or improvement spotted that isn't in scope
+- **Scope handoff**: `/handoff --reason scope` items each get a ticket
+
+## Routing Rules
+
+| Item type | Destination | How |
+|-----------|------------|-----|
+| Code issue in a specific service | That service's GitHub repo | `gh issue create --repo Lexington-Concord/<service>` |
+| Cross-service / workspace-level | dev-workspace repo | `gh issue create --repo Lexington-Concord/dev-workspace` |
+| Business/product decision (no code) | Notion | `/Notion:create-task` |
+
+### Service → Repo Mapping
+
+| Service directory | GitHub repo |
+|-------------------|-------------|
+| `services/minutes-api` | `Lexington-Concord/minutes-api` |
+| `services/minutes-portal` | `Lexington-Concord/minutes-portal` |
+| `services/minutes-worker` | `Lexington-Concord/minutes-worker` |
+| workspace root / templates | `Lexington-Concord/dev-workspace` |
+
+## Required Fields
+
+- **Title**: Clear, actionable (e.g., "Add retry logic to transcription task")
+- **Body**: What needs to happen + why it was deferred + what you were working on when it came up
+- **Labels**: `deferred` (always) + one category label:
+
+| Label | When |
+|-------|------|
+| `tech-debt` | Code quality, refactoring, cleanup |
+| `bug` | Bug found but not in current scope |
+| `enhancement` | Feature improvement or addition |
+| `scope-creep` | Item that expanded beyond original task |
+| `design-decision` | Architecture/design choice needing discussion |
+
+## Behavior
+
+1. File the ticket **inline** as soon as the deferral decision is made
+2. Report the ticket URL to the user in the conversation
+3. Continue with the current task
+
+Use `/defer` for a streamlined flow, or file manually with `gh issue create` / `/Notion:create-task`.
+
+---
+
 **Full guide:** [.claude/guides/CODE-REVIEW-GUIDE.md](.claude/guides/CODE-REVIEW-GUIDE.md)
 
 Key requirements:
