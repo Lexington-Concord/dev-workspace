@@ -17,3 +17,12 @@
 [submodule "worker-template"]
 	path = worker-template
 	url = git@github.com:mattwwarren/worker-template.git
+[submodule "services/minutes-api"]
+	path = services/minutes-api
+	url = git@github.com:Lexington-Concord/minutes-api.git
+[submodule "services/minutes-portal"]
+	path = services/minutes-portal
+	url = git@github.com:Lexington-Concord/minutes-portal.git
+[submodule "services/minutes-worker"]
+	path = services/minutes-worker
+	url = git@github.com:Lexington-Concord/minutes-worker.git

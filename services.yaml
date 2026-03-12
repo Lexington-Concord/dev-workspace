@@ -39,26 +39,23 @@ services:
     type: worker
     dev_port: 8082
     enabled: false
-  # Application services
-  map-api:
-    path: ./services/map-api
+  # Application services (submodules under services/)
+  minutes-api:
+    path: ./services/minutes-api
     type: backend
-    hostname: map-api
+    hostname: minutes-api
     dev_port: 8001
-    database: map_api
+    database: minutes_api
     enabled: true
-  map-webui:
-    path: ./services/map-webui
+  minutes-portal:
+    path: ./services/minutes-portal
     type: frontend
-    hostname: map-webui
+    hostname: minutes-portal
     dev_port: 5174
     enabled: true
-# Generated services (added via add-service.sh)
-# Example:
-# user-service:
-#   path: ./services/user-service
-#   type: backend
-#   hostname: user-service
-#   dev_port: 8001
-#   database: user_service
-#   enabled: true
+  minutes-worker:
+    path: ./services/minutes-worker
+    type: worker
+    dev_port: 8080
+    database: minutes_worker
+    enabled: true

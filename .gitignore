@@ -9,9 +9,10 @@ projects/*
 # Auto-generated DevSpace config (from services.yaml)
 services-generated.yaml
 
-# Generated services (created via add-service.sh)
-services/*
-!services/.gitkeep
+# Generated services (non-submodule, created via add-service.sh)
+# Services are now submodules tracked by git
+# services/*
+# !services/.gitkeep
 
 # Environment (project-specific)
 .env
