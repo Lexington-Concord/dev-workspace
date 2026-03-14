@@ -29,6 +29,28 @@ fi
 
 echo "Generating service configuration from services.yaml..."
 
+# Helper: emit extra_env entries from services.yaml into the deployment.
+# Replaces the literal string "NAMESPACE" in values with the DevSpace variable.
+emit_extra_env() {
+  local service_json="$1"
+  local extra_env
+  extra_env=$(echo "$service_json" | jq -r '.value.extra_env // empty | to_entries[] | @json' 2>/dev/null) || return 0
+  if [ -z "$extra_env" ]; then
+    return 0
+  fi
+  echo "$extra_env" | while read -r env_entry; do
+    local env_name env_value
+    env_name=$(echo "$env_entry" | jq -r '.key')
+    env_value=$(echo "$env_entry" | jq -r '.value')
+    # Replace literal NAMESPACE with DevSpace variable reference
+    env_value="${env_value//NAMESPACE/\${NAMESPACE\}}"
+    cat >> "$OUTPUT_FILE" << ENVEOF
+              - name: ${env_name}
+                value: "${env_value}"
+ENVEOF
+  done
+}
+
 # Start the output file
 cat > "$OUTPUT_FILE" << 'EOF'
 # AUTO-GENERATED - Do not edit manually
@@ -140,6 +162,9 @@ yq -r '.services | to_entries[] | select(.value.enabled == true) | @json' "$SERV
                 value: \${LOG_LEVEL}
               - name: DATABASE_URL
                 value: postgresql+asyncpg://\$(POSTGRES_USER):\$(POSTGRES_PASSWORD)@postgres.\${NAMESPACE}.svc.cluster.local:5432/${database:-app}
+EOF
+    emit_extra_env "$service_json"
+    cat >> "$OUTPUT_FILE" << EOF
             readinessProbe:
               httpGet:
                 path: /health
@@ -229,6 +254,9 @@ EOF
                 value: amqp://guest:guest@rabbitmq.\${NAMESPACE}.svc.cluster.local:5672/
               - name: REDIS_URL
                 value: redis://redis.\${NAMESPACE}.svc.cluster.local:6379/0
+EOF
+    emit_extra_env "$service_json"
+    cat >> "$OUTPUT_FILE" << EOF
             readinessProbe:
               httpGet:
                 path: /health
