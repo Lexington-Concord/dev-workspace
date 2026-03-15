@@ -1,0 +1,60 @@
+[project]
+name = "minutes-shared"
+version = "0.1.0"
+description = "Shared models, contracts, and utilities for Commonwealth Minutes services"
+requires-python = ">=3.13"
+dependencies = [
+    "sqlmodel>=0.0.22",
+    "sqlalchemy>=2.0",
+    "pydantic>=2.0",
+    "aioboto3>=13.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.8.0",
+    "mypy>=1.13.0",
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["minutes_shared"]
+
+[tool.ruff]
+line-length = 119
+target-version = "py313"
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "I", "N", "UP", "B", "SIM", "PL", "RUF",
+    "ANN", "S", "W", "EM", "TRY", "A", "ARG", "C90", "PT",
+    "RSE", "RET",
+]
+ignore = [
+    "TRY003",
+    "S107",  # hardcoded passwords in defaults (dev convenience)
+]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
+
+[[tool.mypy.overrides]]
+module = [
+    "aioboto3.*",
+    "aiobotocore.*",
+    "botocore.*",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+addopts = "--tb=short"

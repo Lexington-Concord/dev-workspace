@@ -47,34 +47,31 @@ vars:
 # Add services via: ./scripts/add-service.sh <name> [backend|frontend]
 
 pipelines:
+  setup-infra:
+    run: |-
+      # Generate secrets if needed (idempotent)
+      bash scripts/ensure-db-secret.sh
+      bash scripts/ensure-kratos-secret.sh
+      bash scripts/ensure-oathkeeper-jwt-keys.sh
+      bash scripts/ensure-tls-secret.sh
+      # Deploy ConfigMaps and database first (pods depend on these)
+      create_deployments postgres kratos-config oathkeeper-config
+      # Then deploy messaging and caching infrastructure
+      create_deployments rabbitmq redis minio
+      # Then deploy infrastructure services
+      create_deployments postgres-mcp openapi-mcp kratos oathkeeper
+      # Create MinIO bucket (idempotent)
+      bash scripts/ensure-minio-bucket.sh
   deploy:
     run: |-
       bash scripts/devspace-banner.sh STANDALONE meta-workspace "Deploying: all services"
-      # Generate secrets if needed (idempotent)
-      bash scripts/ensure-db-secret.sh
-      bash scripts/ensure-kratos-secret.sh
-      bash scripts/ensure-oathkeeper-jwt-keys.sh
-      bash scripts/ensure-tls-secret.sh
-      # Deploy ConfigMaps and database first (pods depend on these)
-      create_deployments postgres kratos-config oathkeeper-config
-      # Then deploy infrastructure services
-      create_deployments postgres-mcp openapi-mcp kratos oathkeeper
-      # Finally deploy application services (defined in services-generated.yaml)
-      create_deployments map-api map-webui
+      run_pipelines setup-infra
+      create_deployments minutes-api minutes-portal minutes-worker
   dev:
     run: |-
       bash scripts/devspace-banner.sh STANDALONE meta-workspace "Dev mode: all services"
-      # Generate secrets if needed (idempotent)
-      bash scripts/ensure-db-secret.sh
-      bash scripts/ensure-kratos-secret.sh
-      bash scripts/ensure-oathkeeper-jwt-keys.sh
-      bash scripts/ensure-tls-secret.sh
-      # Deploy ConfigMaps and database first (pods depend on these)
-      create_deployments postgres kratos-config oathkeeper-config
-      # Then deploy infrastructure services
-      create_deployments postgres-mcp openapi-mcp kratos oathkeeper
-      # Finally deploy application services (defined in services-generated.yaml)
-      create_deployments map-api map-webui
+      run_pipelines setup-infra
+      create_deployments minutes-api minutes-portal minutes-worker
       start_dev --all
   e2e-tests:
     run: |-
@@ -83,29 +80,23 @@ pipelines:
       echo "Full Stack: React + FastAPI + Postgres + Ory"
       echo "================================================"
 
-      # Deploy full stack
-      bash scripts/ensure-db-secret.sh
-      bash scripts/ensure-kratos-secret.sh
-      bash scripts/ensure-oathkeeper-jwt-keys.sh
-      bash scripts/ensure-tls-secret.sh
-      # Deploy ConfigMaps and database first (pods depend on these)
-      create_deployments postgres kratos-config oathkeeper-config
-      # Then deploy infrastructure services
-      create_deployments postgres-mcp openapi-mcp kratos oathkeeper
-      # Finally deploy application services (defined in services-generated.yaml)
-      create_deployments map-api map-webui
+      run_pipelines setup-infra
+      create_deployments minutes-api minutes-portal minutes-worker
 
       # Wait for all services to be ready
       echo "Waiting for services to be ready..."
       kubectl wait --for=condition=ready pod -l app=postgres --timeout=120s -n ${NAMESPACE}
-      kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=map-api --timeout=120s -n ${NAMESPACE}
-      kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=map-webui --timeout=120s -n ${NAMESPACE}
-      kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=kratos --timeout=120s -n ${NAMESPACE}
+      kubectl wait --for=condition=ready pod -l app=rabbitmq --timeout=120s -n ${NAMESPACE}
+      kubectl wait --for=condition=ready pod -l app=redis --timeout=120s -n ${NAMESPACE}
+      kubectl wait --for=condition=ready pod -l app=minio --timeout=120s -n ${NAMESPACE}
+      kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=minutes-api --timeout=120s -n ${NAMESPACE}
+      kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=minutes-portal --timeout=120s -n ${NAMESPACE}
+      kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=minutes-worker --timeout=120s -n ${NAMESPACE}
 
       # Port-forward services for E2E tests
-      kubectl port-forward -n ${NAMESPACE} svc/map-webui 3000:80 &
+      kubectl port-forward -n ${NAMESPACE} svc/minutes-portal 3000:80 &
       FRONTEND_PF_PID=$!
-      kubectl port-forward -n ${NAMESPACE} svc/map-api 8000:80 &
+      kubectl port-forward -n ${NAMESPACE} svc/minutes-api 8000:80 &
       BACKEND_PF_PID=$!
       trap "kill $FRONTEND_PF_PID $BACKEND_PF_PID" EXIT
 
@@ -289,6 +280,147 @@ deployments:
         - k8s/postgres-init-configmap.yaml  # Local override with map_api database
         - fastapi-template/k8s/postgres-service.yaml
         - fastapi-template/k8s/postgres-statefulset.yaml
+
+  # RabbitMQ (message broker for pipeline tasks)
+  rabbitmq:
+    namespace: ${NAMESPACE}
+    helm:
+      chart:
+        name: component-chart
+        version: "0.9.1"
+        repo: https://charts.devspace.sh
+      values:
+        containers:
+          - name: rabbitmq
+            image: rabbitmq:3-management-alpine
+            imagePullPolicy: IfNotPresent
+            ports:
+              - containerPort: 5672
+                name: amqp
+              - containerPort: 15672
+                name: management
+            env:
+              - name: RABBITMQ_DEFAULT_USER
+                value: guest
+              - name: RABBITMQ_DEFAULT_PASS
+                value: guest
+            readinessProbe:
+              tcpSocket:
+                port: 5672
+              initialDelaySeconds: 10
+              periodSeconds: 10
+            livenessProbe:
+              tcpSocket:
+                port: 5672
+              initialDelaySeconds: 30
+              periodSeconds: 20
+            resources:
+              requests:
+                cpu: "100m"
+                memory: "256Mi"
+              limits:
+                cpu: "500m"
+                memory: "512Mi"
+        service:
+          name: rabbitmq
+          ports:
+            - port: 5672
+              containerPort: 5672
+              name: amqp
+            - port: 15672
+              containerPort: 15672
+              name: management
+
+  # Redis (Socket.IO pub/sub + task result backend)
+  redis:
+    namespace: ${NAMESPACE}
+    helm:
+      chart:
+        name: component-chart
+        version: "0.9.1"
+        repo: https://charts.devspace.sh
+      values:
+        containers:
+          - name: redis
+            image: redis:7-alpine
+            imagePullPolicy: IfNotPresent
+            ports:
+              - containerPort: 6379
+            readinessProbe:
+              tcpSocket:
+                port: 6379
+              initialDelaySeconds: 5
+              periodSeconds: 10
+            livenessProbe:
+              tcpSocket:
+                port: 6379
+              initialDelaySeconds: 10
+              periodSeconds: 20
+            resources:
+              requests:
+                cpu: "50m"
+                memory: "64Mi"
+              limits:
+                cpu: "200m"
+                memory: "256Mi"
+        service:
+          name: redis
+          ports:
+            - port: 6379
+              containerPort: 6379
+
+  # MinIO (S3-compatible object storage for pipeline artifacts)
+  minio:
+    namespace: ${NAMESPACE}
+    helm:
+      chart:
+        name: component-chart
+        version: "0.9.1"
+        repo: https://charts.devspace.sh
+      values:
+        containers:
+          - name: minio
+            image: minio/minio:RELEASE.2025-02-28T09-55-16Z
+            imagePullPolicy: IfNotPresent
+            command: ["minio", "server", "/data", "--console-address", ":9001"]
+            ports:
+              - containerPort: 9000
+                name: api
+              - containerPort: 9001
+                name: console
+            env:
+              - name: MINIO_ROOT_USER
+                value: minioadmin
+              - name: MINIO_ROOT_PASSWORD
+                value: minioadmin
+            readinessProbe:
+              httpGet:
+                path: /minio/health/ready
+                port: 9000
+              initialDelaySeconds: 10
+              periodSeconds: 10
+            livenessProbe:
+              httpGet:
+                path: /minio/health/live
+                port: 9000
+              initialDelaySeconds: 15
+              periodSeconds: 20
+            resources:
+              requests:
+                cpu: "100m"
+                memory: "256Mi"
+              limits:
+                cpu: "500m"
+                memory: "512Mi"
+        service:
+          name: minio
+          ports:
+            - port: 9000
+              containerPort: 9000
+              name: api
+            - port: 9001
+              containerPort: 9001
+              name: console
 
   # Postgres MCP Server for Claude Code database introspection
   postgres-mcp:
