@@ -30,7 +30,7 @@ fi
 echo "Generating service configuration from services.yaml..."
 
 # Helper: emit extra_env entries from services.yaml into the deployment.
-# Replaces the literal string "NAMESPACE" in values with the DevSpace variable.
+# Replaces the sentinel "__NAMESPACE__" in values with the DevSpace variable.
 emit_extra_env() {
   local service_json="$1"
   local extra_env
@@ -42,8 +42,8 @@ emit_extra_env() {
     local env_name env_value
     env_name=$(echo "$env_entry" | jq -r '.key')
     env_value=$(echo "$env_entry" | jq -r '.value')
-    # Replace literal NAMESPACE with DevSpace variable reference
-    env_value="${env_value//NAMESPACE/\${NAMESPACE\}}"
+    # Replace __NAMESPACE__ sentinel with DevSpace variable reference
+    env_value="${env_value//__NAMESPACE__/\${NAMESPACE\}}"
     cat >> "$OUTPUT_FILE" << ENVEOF
               - name: ${env_name}
                 value: "${env_value}"

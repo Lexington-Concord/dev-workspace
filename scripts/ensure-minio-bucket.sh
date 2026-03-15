@@ -31,7 +31,7 @@ spec:
       restartPolicy: Never
       containers:
         - name: mc
-          image: minio/mc:latest
+          image: minio/mc:RELEASE.2025-02-21T16-00-46Z
           command:
             - sh
             - -c
@@ -45,5 +45,5 @@ spec:
 EOF
 
 # Wait for job completion
-kubectl wait --for=condition=complete job/"$JOB_NAME" -n "$NAMESPACE" --timeout=60s >/dev/null 2>&1
+kubectl wait --for=condition=complete job/"$JOB_NAME" -n "$NAMESPACE" --timeout=60s
 echo "MinIO bucket '${BUCKET}' ready."

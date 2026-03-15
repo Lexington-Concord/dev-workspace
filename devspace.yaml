@@ -47,9 +47,8 @@ vars:
 # Add services via: ./scripts/add-service.sh <name> [backend|frontend]
 
 pipelines:
-  deploy:
+  setup-infra:
     run: |-
-      bash scripts/devspace-banner.sh STANDALONE meta-workspace "Deploying: all services"
       # Generate secrets if needed (idempotent)
       bash scripts/ensure-db-secret.sh
       bash scripts/ensure-kratos-secret.sh
@@ -63,25 +62,15 @@ pipelines:
       create_deployments postgres-mcp openapi-mcp kratos oathkeeper
       # Create MinIO bucket (idempotent)
       bash scripts/ensure-minio-bucket.sh
-      # Finally deploy application services (defined in services-generated.yaml)
+  deploy:
+    run: |-
+      bash scripts/devspace-banner.sh STANDALONE meta-workspace "Deploying: all services"
+      run_pipelines setup-infra
       create_deployments minutes-api minutes-portal minutes-worker
   dev:
     run: |-
       bash scripts/devspace-banner.sh STANDALONE meta-workspace "Dev mode: all services"
-      # Generate secrets if needed (idempotent)
-      bash scripts/ensure-db-secret.sh
-      bash scripts/ensure-kratos-secret.sh
-      bash scripts/ensure-oathkeeper-jwt-keys.sh
-      bash scripts/ensure-tls-secret.sh
-      # Deploy ConfigMaps and database first (pods depend on these)
-      create_deployments postgres kratos-config oathkeeper-config
-      # Then deploy messaging and caching infrastructure
-      create_deployments rabbitmq redis minio
-      # Then deploy infrastructure services
-      create_deployments postgres-mcp openapi-mcp kratos oathkeeper
-      # Create MinIO bucket (idempotent)
-      bash scripts/ensure-minio-bucket.sh
-      # Finally deploy application services (defined in services-generated.yaml)
+      run_pipelines setup-infra
       create_deployments minutes-api minutes-portal minutes-worker
       start_dev --all
   e2e-tests:
@@ -91,20 +80,7 @@ pipelines:
       echo "Full Stack: React + FastAPI + Postgres + Ory"
       echo "================================================"
 
-      # Deploy full stack
-      bash scripts/ensure-db-secret.sh
-      bash scripts/ensure-kratos-secret.sh
-      bash scripts/ensure-oathkeeper-jwt-keys.sh
-      bash scripts/ensure-tls-secret.sh
-      # Deploy ConfigMaps and database first (pods depend on these)
-      create_deployments postgres kratos-config oathkeeper-config
-      # Then deploy messaging and caching infrastructure
-      create_deployments rabbitmq redis minio
-      # Then deploy infrastructure services
-      create_deployments postgres-mcp openapi-mcp kratos oathkeeper
-      # Create MinIO bucket (idempotent)
-      bash scripts/ensure-minio-bucket.sh
-      # Finally deploy application services (defined in services-generated.yaml)
+      run_pipelines setup-infra
       create_deployments minutes-api minutes-portal minutes-worker
 
       # Wait for all services to be ready
@@ -404,7 +380,7 @@ deployments:
       values:
         containers:
           - name: minio
-            image: minio/minio:latest
+            image: minio/minio:RELEASE.2025-02-28T09-55-16Z
             imagePullPolicy: IfNotPresent
             command: ["minio", "server", "/data", "--console-address", ":9001"]
             ports:
