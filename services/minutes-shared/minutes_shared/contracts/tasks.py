@@ -43,20 +43,6 @@ class TaskOutput(BaseModel):
     error_detail: str | None = None
 
 
-class ExampleTaskInput(TaskInput):
-    """Example task input demonstrating extension pattern."""
-
-    document_url: str
-    output_format: str = "pdf"
-
-
-class ExampleTaskOutput(TaskOutput):
-    """Example task output demonstrating extension pattern."""
-
-    processed_url: str | None = None
-    page_count: int | None = None
-
-
 # ---------------------------------------------------------------------------
 # Pipeline task contracts (Phase 2: Audio Ingestion)
 # ---------------------------------------------------------------------------

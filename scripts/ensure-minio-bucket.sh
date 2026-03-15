@@ -15,7 +15,7 @@ kubectl delete job "$JOB_NAME" -n "$NAMESPACE" --ignore-not-found >/dev/null 2>&
 
 # Wait for MinIO pod to be ready
 echo "Waiting for MinIO to be ready..."
-kubectl wait --for=condition=ready pod -l app=minio -n "$NAMESPACE" --timeout=120s >/dev/null 2>&1
+kubectl wait --for=condition=ready pod -l app=minio -n "$NAMESPACE" --timeout=120s
 
 # Run mc as a one-shot Job
 kubectl apply -n "$NAMESPACE" -f - <<EOF
@@ -31,7 +31,7 @@ spec:
       restartPolicy: Never
       containers:
         - name: mc
-          image: minio/mc:latest
+          image: minio/mc:RELEASE.2025-02-21T16-00-46Z
           command:
             - sh
             - -c
@@ -45,5 +45,5 @@ spec:
 EOF
 
 # Wait for job completion
-kubectl wait --for=condition=complete job/"$JOB_NAME" -n "$NAMESPACE" --timeout=60s >/dev/null 2>&1
+kubectl wait --for=condition=complete job/"$JOB_NAME" -n "$NAMESPACE" --timeout=60s
 echo "MinIO bucket '${BUCKET}' ready."

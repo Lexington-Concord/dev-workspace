@@ -48,9 +48,9 @@ services:
     database: minutes_api
     enabled: true
     extra_env:
-      RABBITMQ_URL: amqp://guest:guest@rabbitmq.NAMESPACE.svc.cluster.local:5672/
-      REDIS_URL: redis://redis.NAMESPACE.svc.cluster.local:6379/0
-      MINIO_ENDPOINT: minio.NAMESPACE.svc.cluster.local:9000
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq.__NAMESPACE__.svc.cluster.local:5672/
+      REDIS_URL: redis://redis.__NAMESPACE__.svc.cluster.local:6379/0
+      MINIO_ENDPOINT: minio.__NAMESPACE__.svc.cluster.local:9000
       MINIO_ACCESS_KEY: minioadmin
       MINIO_SECRET_KEY: minioadmin
       MINIO_BUCKET: minutes-pipeline
@@ -68,7 +68,7 @@ services:
     database: minutes_worker
     enabled: true
     extra_env:
-      MINIO_ENDPOINT: minio.NAMESPACE.svc.cluster.local:9000
+      MINIO_ENDPOINT: minio.__NAMESPACE__.svc.cluster.local:9000
       MINIO_ACCESS_KEY: minioadmin
       MINIO_SECRET_KEY: minioadmin
       MINIO_BUCKET: minutes-pipeline
