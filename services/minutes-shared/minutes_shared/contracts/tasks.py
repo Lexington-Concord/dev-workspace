@@ -43,7 +43,6 @@ class TaskOutput(BaseModel):
     error_detail: str | None = None
 
 
-
 # ---------------------------------------------------------------------------
 # Pipeline task contracts (Phase 2: Audio Ingestion)
 # ---------------------------------------------------------------------------

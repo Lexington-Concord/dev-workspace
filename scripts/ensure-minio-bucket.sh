@@ -15,7 +15,7 @@ kubectl delete job "$JOB_NAME" -n "$NAMESPACE" --ignore-not-found >/dev/null 2>&
 
 # Wait for MinIO pod to be ready
 echo "Waiting for MinIO to be ready..."
-kubectl wait --for=condition=ready pod -l app=minio -n "$NAMESPACE" --timeout=120s >/dev/null 2>&1
+kubectl wait --for=condition=ready pod -l app=minio -n "$NAMESPACE" --timeout=120s
 
 # Run mc as a one-shot Job
 kubectl apply -n "$NAMESPACE" -f - <<EOF
