@@ -47,6 +47,14 @@ services:
     dev_port: 8001
     database: minutes_api
     enabled: true
+    extra_env:
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq.NAMESPACE.svc.cluster.local:5672/
+      REDIS_URL: redis://redis.NAMESPACE.svc.cluster.local:6379/0
+      MINIO_ENDPOINT: minio.NAMESPACE.svc.cluster.local:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+      MINIO_BUCKET: minutes-pipeline
+      MINIO_SECURE: "false"
   minutes-portal:
     path: ./services/minutes-portal
     type: frontend
@@ -59,3 +67,9 @@ services:
     dev_port: 8080
     database: minutes_worker
     enabled: true
+    extra_env:
+      MINIO_ENDPOINT: minio.NAMESPACE.svc.cluster.local:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+      MINIO_BUCKET: minutes-pipeline
+      MINIO_SECURE: "false"
