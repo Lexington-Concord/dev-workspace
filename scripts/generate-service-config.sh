@@ -78,8 +78,6 @@ yq -r '.services | to_entries[] | select(.value.enabled == true) | @json' "$SERV
     cat >> "$OUTPUT_FILE" << EOF
   ${name}:
     image: ${name}
-    tags:
-      - dev
     dockerfile: ${path}/Dockerfile
     context: ${path}
     skipPush: true
@@ -88,8 +86,6 @@ EOF
     cat >> "$OUTPUT_FILE" << EOF
   ${name}:
     image: ${name}
-    tags:
-      - dev
     dockerfile: ${path}/docker/Dockerfile
     context: ${path}
     target: dev
@@ -99,8 +95,6 @@ EOF
     cat >> "$OUTPUT_FILE" << EOF
   ${name}:
     image: ${name}
-    tags:
-      - dev
     dockerfile: ${path}/Dockerfile
     context: ${path}
     skipPush: true
