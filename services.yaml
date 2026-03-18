@@ -74,3 +74,6 @@ services:
       MINIO_SECRET_KEY: minioadmin
       MINIO_BUCKET: minutes-pipeline
       MINIO_SECURE: "false"
+      OLLAMA_BASE_URL: http://72.80.12.1:11434
+      OLLAMA_TIMEOUT_SECONDS: "1800"
+      WHISPER_API_URL: http://72.80.12.1:8100
