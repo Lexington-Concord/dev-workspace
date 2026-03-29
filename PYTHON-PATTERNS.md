@@ -48,6 +48,26 @@ def process(blob: BlobProperties):
     name = blob.name
 ```
 
+### Approved Upstream Exceptions
+
+These upstream typing gaps require `# type: ignore` suppressions. Each MUST include a comment citing the upstream issue. Remove when upstream fixes land.
+
+**SQLModel `Field()` with `sa_type`/`sa_column` kwargs:**
+```python
+# SQLModel mypy plugin doesn't generate overloads for sa_type/sa_column.
+# Upstream: https://github.com/fastapi/sqlmodel/issues/896
+id: UUID = Field(sa_type=PG_UUID(as_uuid=True))  # type: ignore[call-overload]
+```
+
+**TaskIQ `on_event()` decorator:** RESOLVED — use `TaskiqEvents.WORKER_STARTUP` enum instead of raw strings. No `type: ignore` needed.
+
+**SQLAlchemy AsyncSession proxy methods:**
+```python
+# AsyncSession.flush() not fully typed in SQLAlchemy's async proxy layer.
+# Upstream: https://github.com/sqlalchemy/sqlalchemy/issues/XXX
+await session.flush()  # type: ignore[attr-defined]
+```
+
 ### 2. NEVER Create Custom Constants for Stdlib/Dependency Values
 
 **Always check stdlib and existing dependencies BEFORE creating custom constants.**

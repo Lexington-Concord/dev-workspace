@@ -40,6 +40,13 @@ vars:
   ENABLE_POSTGRES_MCP:
     default: "true"
     source: env
+  # Backend service name (used by openapi-mcp, e2e-tests, mobile-dev)
+  BACKEND_SERVICE:
+    default: "minutes-api"
+    source: env
+  FRONTEND_SERVICE:
+    default: "minutes-portal"
+    source: env
 
 # Images are defined in services-generated.yaml (imported above)
 # Services are loaded dynamically from services.yaml via deploy-services.sh
@@ -51,6 +58,8 @@ pipelines:
     run: |-
       # Generate secrets if needed (idempotent)
       bash scripts/ensure-db-secret.sh
+      bash scripts/ensure-rabbitmq-secret.sh
+      bash scripts/ensure-redis-secret.sh
       bash scripts/ensure-kratos-secret.sh
       bash scripts/ensure-oathkeeper-jwt-keys.sh
       bash scripts/ensure-tls-secret.sh
@@ -66,12 +75,12 @@ pipelines:
     run: |-
       bash scripts/devspace-banner.sh STANDALONE meta-workspace "Deploying: all services"
       run_pipelines setup-infra
-      create_deployments minutes-api minutes-portal minutes-worker
+      create_deployments minutes-api minutes-portal minutes-worker minutes-worker-scheduler
   dev:
     run: |-
       bash scripts/devspace-banner.sh STANDALONE meta-workspace "Dev mode: all services"
       run_pipelines setup-infra
-      create_deployments minutes-api minutes-portal minutes-worker
+      create_deployments minutes-api minutes-portal minutes-worker minutes-worker-scheduler
       start_dev --all
   e2e-tests:
     run: |-
@@ -81,7 +90,7 @@ pipelines:
       echo "================================================"
 
       run_pipelines setup-infra
-      create_deployments minutes-api minutes-portal minutes-worker
+      create_deployments minutes-api minutes-portal minutes-worker minutes-worker-scheduler
 
       # Wait for all services to be ready
       echo "Waiting for services to be ready..."
@@ -89,14 +98,13 @@ pipelines:
       kubectl wait --for=condition=ready pod -l app=rabbitmq --timeout=120s -n ${NAMESPACE}
       kubectl wait --for=condition=ready pod -l app=redis --timeout=120s -n ${NAMESPACE}
       kubectl wait --for=condition=ready pod -l app=minio --timeout=120s -n ${NAMESPACE}
-      kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=minutes-api --timeout=120s -n ${NAMESPACE}
-      kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=minutes-portal --timeout=120s -n ${NAMESPACE}
-      kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=minutes-worker --timeout=120s -n ${NAMESPACE}
+      kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=${BACKEND_SERVICE} --timeout=120s -n ${NAMESPACE}
+      kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=${FRONTEND_SERVICE} --timeout=120s -n ${NAMESPACE}
 
       # Port-forward services for E2E tests
-      kubectl port-forward -n ${NAMESPACE} svc/minutes-portal 3000:80 &
+      kubectl port-forward -n ${NAMESPACE} svc/${FRONTEND_SERVICE} 3000:80 &
       FRONTEND_PF_PID=$!
-      kubectl port-forward -n ${NAMESPACE} svc/minutes-api 8000:80 &
+      kubectl port-forward -n ${NAMESPACE} svc/${BACKEND_SERVICE} 8000:80 &
       BACKEND_PF_PID=$!
       trap "kill $FRONTEND_PF_PID $BACKEND_PF_PID" EXIT
 
@@ -113,7 +121,7 @@ pipelines:
       npm install
       npm run test:e2e
 
-# dev: section for map-api and map-webui is defined in services-generated.yaml (imported above)
+# dev: section for application services is defined in services-generated.yaml (imported above)
 # using imageSelector which is more reliable than labelSelector
 
 commands:
@@ -239,11 +247,11 @@ commands:
 
         echo "Waiting for backend to be ready..."
         kubectl wait --for=condition=ready pod \
-          -l app.kubernetes.io/name=map-api \
+          -l app.kubernetes.io/name=${BACKEND_SERVICE} \
           -n "${NAMESPACE}" --timeout=120s
 
         echo "Port-forwarding API to localhost:8000..."
-        kubectl port-forward -n "${NAMESPACE}" svc/map-api 8000:80 &
+        kubectl port-forward -n "${NAMESPACE}" svc/${BACKEND_SERVICE} 8000:80 &
         PF_PID=$!
         trap "kill $PF_PID 2>/dev/null" EXIT
 
@@ -479,11 +487,11 @@ deployments:
             command: ["sh", "-c", "sleep infinity"]
             env:
               - name: API_NAME
-                value: "backend"
+                value: "${BACKEND_SERVICE}"
               - name: API_BASE_URL
-                value: "http://fastapi-template.${NAMESPACE}.svc.cluster.local"
+                value: "http://${BACKEND_SERVICE}.${NAMESPACE}.svc.cluster.local"
               - name: API_SPEC_URL
-                value: "http://fastapi-template.${NAMESPACE}.svc.cluster.local/openapi.json"
+                value: "http://${BACKEND_SERVICE}.${NAMESPACE}.svc.cluster.local/openapi.json"
               - name: SERVER_TRANSPORT
                 value: "stdio"
               - name: LOG_LEVEL

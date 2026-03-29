@@ -234,6 +234,21 @@ EOF
                   secretKeyRef:
                     name: postgres-secret
                     key: POSTGRES_PASSWORD
+              - name: RABBITMQ_USER
+                valueFrom:
+                  secretKeyRef:
+                    name: rabbitmq-secret
+                    key: RABBITMQ_USER
+              - name: RABBITMQ_PASSWORD
+                valueFrom:
+                  secretKeyRef:
+                    name: rabbitmq-secret
+                    key: RABBITMQ_PASSWORD
+              - name: REDIS_PASSWORD
+                valueFrom:
+                  secretKeyRef:
+                    name: redis-secret
+                    key: REDIS_PASSWORD
               - name: POSTGRES_DB
                 value: "${database:-app}"
               - name: APP_NAME
@@ -245,9 +260,9 @@ EOF
               - name: DATABASE_URL
                 value: postgresql+asyncpg://\$(POSTGRES_USER):\$(POSTGRES_PASSWORD)@postgres.\${NAMESPACE}.svc.cluster.local:5432/${database:-app}
               - name: RABBITMQ_URL
-                value: amqp://guest:guest@rabbitmq.\${NAMESPACE}.svc.cluster.local:5672/
+                value: amqp://\$(RABBITMQ_USER):\$(RABBITMQ_PASSWORD)@rabbitmq.\${NAMESPACE}.svc.cluster.local:5672/
               - name: REDIS_URL
-                value: redis://redis.\${NAMESPACE}.svc.cluster.local:6379/0
+                value: redis://:\$(REDIS_PASSWORD)@redis.\${NAMESPACE}.svc.cluster.local:6379/0
 EOF
     emit_extra_env "$service_json"
     cat >> "$OUTPUT_FILE" << EOF
@@ -267,6 +282,58 @@ EOF
           ports:
             - port: 8080
               containerPort: 8080
+EOF
+
+    # Generate scheduler deployment for this worker (same image, scheduler entrypoint)
+    cat >> "$OUTPUT_FILE" << EOF
+  ${name}-scheduler:
+    namespace: \${NAMESPACE}
+    helm:
+      chart:
+        name: component-chart
+        repo: https://charts.devspace.sh
+      values:
+        replicas: 1
+        containers:
+          - name: scheduler
+            image: \${runtime.images.${name}.image}:\${runtime.images.${name}.tag}
+            imagePullPolicy: IfNotPresent
+            command: ["sh", "scripts/start-scheduler.sh"]
+            env:
+              - name: RABBITMQ_USER
+                valueFrom:
+                  secretKeyRef:
+                    name: rabbitmq-secret
+                    key: RABBITMQ_USER
+              - name: RABBITMQ_PASSWORD
+                valueFrom:
+                  secretKeyRef:
+                    name: rabbitmq-secret
+                    key: RABBITMQ_PASSWORD
+              - name: REDIS_PASSWORD
+                valueFrom:
+                  secretKeyRef:
+                    name: redis-secret
+                    key: REDIS_PASSWORD
+              - name: APP_NAME
+                value: "${name}"
+              - name: ENVIRONMENT
+                value: \${ENVIRONMENT}
+              - name: LOG_LEVEL
+                value: \${LOG_LEVEL}
+              - name: RABBITMQ_URL
+                value: amqp://\$(RABBITMQ_USER):\$(RABBITMQ_PASSWORD)@rabbitmq.\${NAMESPACE}.svc.cluster.local:5672/
+              - name: REDIS_URL
+                value: redis://:\$(REDIS_PASSWORD)@redis.\${NAMESPACE}.svc.cluster.local:6379/0
+            resources:
+              requests:
+                cpu: "50m"
+                memory: "64Mi"
+              limits:
+                cpu: "200m"
+                memory: "256Mi"
+        labels:
+          app.kubernetes.io/component: scheduler
 EOF
   fi
 done
@@ -356,7 +423,31 @@ yq -r '.services | to_entries[] | select(.value.enabled == true and .value.type 
 EOF
 done
 
+# Generate postgres-init-configmap.yaml with databases for all enabled services
+INIT_CONFIGMAP="$ROOT_DIR/k8s/postgres-init-configmap.yaml"
+cat > "$INIT_CONFIGMAP" << 'EOF'
+# AUTO-GENERATED - Do not edit manually
+# Regenerate with: ./scripts/generate-service-config.sh
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+data:
+  init.sql: |
+    -- Create kratos database if it doesn't exist
+    SELECT 'CREATE DATABASE kratos' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'kratos')\gexec
+EOF
+
+# Add a CREATE DATABASE line for each unique database (deduplicated via sort -u)
+yq -r '.services | to_entries[] | select(.value.enabled == true and .value.database != null) | .value.database' "$SERVICES_FILE" | sort -u | while read -r dbname; do
+  cat >> "$INIT_CONFIGMAP" << EOF
+    -- Create ${dbname} database if it doesn't exist
+    SELECT 'CREATE DATABASE ${dbname}' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '${dbname}')\gexec
+EOF
+done
+
 echo "Generated: $OUTPUT_FILE"
+echo "Generated: $INIT_CONFIGMAP"
 echo ""
 echo "Services configured:"
 yq -r '.services | to_entries[] | select(.value.enabled == true) | "  - \(.key) (\(.value.type))"' "$SERVICES_FILE"
