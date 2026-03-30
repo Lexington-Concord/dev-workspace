@@ -74,13 +74,15 @@ yq -r '.services | to_entries[] | select(.value.enabled == true) | @json' "$SERV
     continue
   fi
 
+  # Note: no skipPush — localRegistry (enabled in root devspace.yaml)
+  # handles image distribution with unique content-hash tags.
+  # skipPush would bypass the registry and leave stale :dev tags.
   if [ "$type" = "backend" ]; then
     cat >> "$OUTPUT_FILE" << EOF
   ${name}:
     image: ${name}
     dockerfile: ${path}/Dockerfile
     context: ${path}
-    skipPush: true
 EOF
   elif [ "$type" = "frontend" ]; then
     cat >> "$OUTPUT_FILE" << EOF
@@ -89,7 +91,6 @@ EOF
     dockerfile: ${path}/docker/Dockerfile
     context: ${path}
     target: dev
-    skipPush: true
 EOF
   elif [ "$type" = "worker" ]; then
     cat >> "$OUTPUT_FILE" << EOF
@@ -97,7 +98,6 @@ EOF
     image: ${name}
     dockerfile: ${path}/Dockerfile
     context: ${path}
-    skipPush: true
 EOF
   fi
 done
@@ -132,7 +132,7 @@ yq -r '.services | to_entries[] | select(.value.enabled == true) | @json' "$SERV
         containers:
           - name: api
             image: \${runtime.images.${name}.image}:\${runtime.images.${name}.tag}
-            imagePullPolicy: IfNotPresent
+            imagePullPolicy: Always
             ports:
               - containerPort: 8000
             env:
@@ -194,7 +194,7 @@ EOF
         containers:
           - name: app
             image: \${runtime.images.${name}.image}:\${runtime.images.${name}.tag}
-            imagePullPolicy: IfNotPresent
+            imagePullPolicy: Always
             ports:
               - containerPort: 5173
         service:
@@ -220,7 +220,7 @@ EOF
         containers:
           - name: worker
             image: \${runtime.images.${name}.image}:\${runtime.images.${name}.tag}
-            imagePullPolicy: IfNotPresent
+            imagePullPolicy: Always
             ports:
               - containerPort: 8080
             env:
@@ -297,7 +297,7 @@ EOF
         containers:
           - name: scheduler
             image: \${runtime.images.${name}.image}:\${runtime.images.${name}.tag}
-            imagePullPolicy: IfNotPresent
+            imagePullPolicy: Always
             command: ["sh", "scripts/start-scheduler.sh"]
             env:
               - name: RABBITMQ_USER
@@ -409,19 +409,9 @@ EOF
   fi
 done
 
-# Generate hooks section for k3d image import
-cat >> "$OUTPUT_FILE" << 'EOF'
-
-hooks:
-EOF
-
-yq -r '.services | to_entries[] | select(.value.enabled == true and .value.type != "mobile") | .key' "$SERVICES_FILE" | while read -r name; do
-  cat >> "$OUTPUT_FILE" << EOF
-  - events: ["after:build:${name}"]
-    command: |-
-      k3d image import \${runtime.images.${name}.image}:\${runtime.images.${name}.tag} -c \${CLUSTER_NAME} 2>/dev/null || true
-EOF
-done
+# Note: no hooks section — localRegistry (enabled in root devspace.yaml)
+# handles image distribution to the cluster automatically.
+# Manual k3d image import hooks are redundant and would import stale tags.
 
 # Generate postgres-init-configmap.yaml with databases for all enabled services
 INIT_CONFIGMAP="$ROOT_DIR/k8s/postgres-init-configmap.yaml"
