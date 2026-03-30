@@ -27,7 +27,7 @@ Show Alembic migration status, history, and pending migrations. Provides awarene
 | `--pending` | Only show pending (unapplied) migrations |
 | `--history <n>` | Show last N migrations (default: 5) |
 | `--generate <desc>` | Help draft a new migration with description |
-| `--service <path>` | Target specific service (default: fastapi-template) |
+| `--service <path>` | Target specific service (default: current service directory) |
 
 ## What It Does
 
@@ -52,7 +52,7 @@ Show Alembic migration status, history, and pending migrations. Provides awarene
 ```markdown
 ## Alembic Migration Status
 
-**Service:** fastapi-template
+**Service:** <service-name>
 **Current Head:** 2158c52d75b6 (add_unique_constraint_on_app_user_email)
 **Pending:** None
 
@@ -78,7 +78,7 @@ Show Alembic migration status, history, and pending migrations. Provides awarene
 ```markdown
 ## Alembic Migration Status
 
-**Service:** fastapi-template
+**Service:** <service-name>
 **Current Head:** 2158c52d75b6 (add_unique_constraint_on_app_user_email)
 **Pending:** 1 migration(s)
 
@@ -92,7 +92,7 @@ Show Alembic migration status, history, and pending migrations. Provides awarene
 ```bash
 devspace run alembic-upgrade
 # or
-cd fastapi-template && uv run alembic upgrade head
+cd services/<service-name> && uv run alembic upgrade head
 ```
 ```
 
@@ -150,12 +150,12 @@ def downgrade() -> None:
 
 **Create migration file:**
 ```bash
-cd fastapi-template && uv run alembic revision -m "add user preferences"
+cd services/<service-name> && uv run alembic revision -m "add user preferences"
 ```
 
 **Or autogenerate from model changes:**
 ```bash
-cd fastapi-template && uv run alembic revision --autogenerate -m "add user preferences"
+cd services/<service-name> && uv run alembic revision --autogenerate -m "add user preferences"
 ```
 ```
 
@@ -166,11 +166,11 @@ cd fastapi-template && uv run alembic revision --autogenerate -m "add user prefe
 ```markdown
 **Alembic not configured**
 
-No `alembic.ini` found in fastapi-template/
+No `alembic.ini` found in services/<service-name>/
 
 **Setup Alembic:**
 ```bash
-cd fastapi-template
+cd services/<service-name>
 uv run alembic init alembic
 ```
 

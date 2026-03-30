@@ -28,7 +28,7 @@ Rebuild the container image and redeploy a service to your DevSpace cluster.
 ## What It Does
 
 1. Rebuilds the container image for the specified service
-2. Pushes the new image to the cluster
+2. Pushes the new image to the in-cluster local registry
 3. Updates the deployment with the new image
 4. Reports deployment status
 
