@@ -214,6 +214,43 @@ deployments:
 
 **Anti-pattern:** Hardcoding namespaces or using different variables.
 
+## 11. Image Distribution — localRegistry (Not skipPush)
+
+The root devspace.yaml enables `localRegistry: enabled: true, localbuild: true`. This means:
+- DevSpace builds images locally
+- Pushes to an in-cluster registry with a **unique content-hash tag** per build
+- k8s pulls from the in-cluster registry using the unique tag
+- No stale image issues — each build produces a new tag
+
+**Generated configs MUST NOT use `skipPush: true`** — this bypasses the local registry and leaves images with static `:dev` tags. Combined with `imagePullPolicy: IfNotPresent`, k8s caches the first version forever.
+
+**Generated configs MUST NOT use `tags: ["dev"]`** — hardcoded tags defeat content-hash tagging.
+
+**Generated configs MUST NOT include k3d image import hooks** — redundant with localRegistry, and they import the stale local tag.
+
+```yaml
+# ✅ CORRECT — let localRegistry handle everything
+images:
+  my-service:
+    image: my-service
+    dockerfile: ./services/my-service/Dockerfile
+    context: ./services/my-service
+
+# ❌ WRONG — bypasses local registry, stale tags
+images:
+  my-service:
+    image: my-service
+    dockerfile: ./services/my-service/Dockerfile
+    context: ./services/my-service
+    skipPush: true
+    tags:
+      - dev
+```
+
+**Pattern:** Rely on localRegistry for image distribution. No `skipPush`, no hardcoded tags, no k3d import hooks.
+
+**Anti-pattern:** Using `skipPush: true` with `localRegistry: enabled` — they contradict each other.
+
 ---
 
 ## Common Anti-Patterns to Avoid
@@ -234,7 +271,7 @@ DATABASE_URL: postgresql+asyncpg://$(USER):$(PASS)@postgres.ns.svc:5432/db
 
 **Bad:** Hardcoded service names
 ```yaml
-url: "http://fastapi-template.warren-enterprises-ltd.svc.cluster.local"
+url: "http://my-service.my-namespace.svc.cluster.local"
 ```
 
 **Good:** Composed from variables

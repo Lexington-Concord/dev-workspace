@@ -140,8 +140,43 @@ class User(SQLModel, table=True):
 
 ---
 
+### Using skipPush with localRegistry (2026-03-29)
+
+**Problem**: Generated service configs had `skipPush: true`, bypassing the in-cluster local registry. Images got static `:dev` tags, and `imagePullPolicy: IfNotPresent` meant k8s cached the first build forever.
+
+**Why This Is Wrong**:
+- `localRegistry: enabled: true` generates unique content-hash tags per build
+- `skipPush: true` says "don't push to any registry" — completely bypasses localRegistry
+- `imagePullPolicy: IfNotPresent` + static tag = k8s never pulls updates
+- The `k3d image import` hooks imported the stale local tag, compounding it
+
+**Correct Approach**: Remove `skipPush`, remove explicit `tags: [dev]`, use `imagePullPolicy: Always`, remove k3d import hooks. localRegistry handles everything.
+
+**Lesson**: If `localRegistry` is enabled, don't fight it with `skipPush`.
+
+**Source**: Cross-project audit (commonwealth-minutes + definitely-not-digimon)
+
+---
+
+### Hardcoded RabbitMQ guest:guest in Generated Configs (2026-03-29)
+
+**Problem**: `generate-service-config.sh` emitted `amqp://guest:guest@rabbitmq...` for worker deployments while the worker-template's own `devspace.yaml` used proper Kubernetes secret refs.
+
+**Why This Is Wrong**:
+- The standalone template already does it right with `secretKeyRef`
+- The generator should match the template's pattern, not use a weaker one
+- Changing the password in the secret left the generated config using the old hardcoded one
+
+**Correct Approach**: Generator emits `secretKeyRef` for RABBITMQ_USER, RABBITMQ_PASSWORD, REDIS_PASSWORD. Compose URLs from secret-injected env vars.
+
+**Lesson**: If the template does it right, the generator must too.
+
+**Source**: Cross-project audit
+
+---
+
 *(Add new mistakes here as they're discovered)*
 
 ---
 
-**Last Updated**: 2026-01-30
+**Last Updated**: 2026-03-29

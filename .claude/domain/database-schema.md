@@ -1,63 +1,52 @@
 # Database Schema Reference
 
-> **workspace-template does not have a database**
-> This file exists as a placeholder to demonstrate the memory system structure.
+> Use `/db-schema` to load live schema from the postgres-mcp server.
+> This file provides a static overview for when the cluster isn't running.
 
 ---
 
-## Not Applicable
+## Database: `minutes_api` (PostgreSQL)
 
-**workspace-template** is a **configuration repository** - it contains:
-- Claude Code configuration
-- Skills and agents
-- Memory templates
-- Documentation
+Shared by minutes-api and minutes-worker. Both services use async SQLAlchemy + SQLModel.
 
-It does **NOT** contain:
-- Application code
-- Database models
-- Database schema
+### Core Tables
 
----
+| Table | Owner | Purpose |
+|-------|-------|---------|
+| `meeting` | minutes-api | Meeting records with pipeline state |
+| `task_execution` | minutes-worker | TaskIQ task state machine tracking |
+| `alembic_version_api` | minutes-api | Alembic migration version (API chain) |
+| `alembic_version_worker` | minutes-worker | Alembic migration version (worker chain) |
 
-## For Microservices Using This Template
+### Key Models
 
-When you create a microservice using `/init-microservice`, that service will have its own database and should populate its own `database-schema.md` file.
+**Meeting** (`minutes_shared.models.meeting`):
+- `id` (UUID PK), `tenant_id`, `title`, `source_url`, `source_type` (SourceType enum)
+- Pipeline state: `pipeline_state` (PipelineState enum), `pipeline_started_at`, `pipeline_completed_at`
+- Artifacts: `audio_path`, `transcript_json`, `diarization_json`, `merged_transcript_json`, `draft_minutes_md`
+- Timestamps: `created_at`, `updated_at` (with `onupdate=func.now()`)
 
-### Example Microservice Database Schema
+**TaskExecution** (`minutes_shared.models.task_execution`):
+- `id` (UUID PK), `task_name`, `meeting_id` (FK → meeting)
+- State: `state` (TaskState enum: PENDING→QUEUED→RUNNING→COMPLETED/FAILED/PARTIAL)
+- Timing: `queued_at`, `started_at`, `completed_at`
+- Error: `error_detail`, `retry_count`
 
-A FastAPI microservice created from fastapi-template might have:
+### Enums
 
-**Database**: PostgreSQL
-**ORM**: SQLAlchemy
-**Migration Tool**: Alembic
+- **PipelineState**: PENDING → DOWNLOADING → EXTRACTING → PREPROCESSING → TRANSCRIBING → DIARIZING → MERGING → MERGED → DRAFTING → DRAFTED → REVIEW → APPROVED → PUBLISHED
+- **SourceType**: YOUTUBE, VIMEO, ZOOM, DIRECT_UPLOAD
+- **TaskState**: PENDING, QUEUED, RUNNING, COMPLETED, FAILED, PARTIAL, RETRYING, CANCELLED
 
-**Tables**:
-- `users` - User accounts
-- `sessions` - Authentication sessions
-- `audit_log` - Activity tracking
+### Dual Alembic Chains
 
-**See**: `.claude-memory/templates/template-database-schema.md` for the full template structure.
+Both services share the same database but maintain separate migration chains:
+- API: `alembic_version_api` table, `alembic/` in minutes-api
+- Worker: `alembic_version_worker` table, `alembic/` in minutes-worker
+- API's `env.py` has `include_object` filter to skip worker-owned tables
 
----
-
-## Phase 2 Enhancement
-
-In Phase 2 (Weeks 3-4), the **Database Schema MCP** will provide **live schema introspection** for microservices.
-
-**Instead of manually updating this file**, the MCP will:
-- Query PostgreSQL `information_schema` in real-time
-- Extract tables, columns, constraints, indexes
-- Show relationships and foreign keys
-- Detect pending Alembic migrations
-- **Never go stale** (always reflects current DB state)
-
-**Benefit**: No more manual updates after migrations!
+> **Known issue (dev-workspace #11)**: This dual-chain setup is fragile. Future autogenerate will produce conflicts. Consolidation planned.
 
 ---
 
-**Last Updated**: 2026-01-25
-**Maintainer**: Matthew / workspace-template team
-
-*This placeholder demonstrates the memory system structure.*
-*Real microservices will populate this with actual schema information.*
+**Last Updated**: 2026-03-29

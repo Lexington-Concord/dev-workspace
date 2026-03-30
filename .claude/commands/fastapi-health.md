@@ -41,7 +41,7 @@ Ready: True
 Restarts: 0
 
 --- HTTP Health ---
-Endpoint: http://fastapi-template.warren-enterprises-ltd.svc.cluster.local/health
+Endpoint: http://${BACKEND_SERVICE}.${NAMESPACE}.svc.cluster.local/health
 HTTP Status: 200
 Response: {"status":"ok"}
 ```

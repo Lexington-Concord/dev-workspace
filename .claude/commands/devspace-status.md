@@ -44,4 +44,4 @@ Get a comprehensive overview of your DevSpace cluster health, including pod stat
 
 ### Connection Refused
 
-**Troubleshooting:** Ensure kubectl context is set correctly: `kubectl config use-context k3d-meta-workspace`
+**Troubleshooting:** Ensure kubectl context is set correctly: `kubectl config use-context k3d-${CLUSTER_NAME}`

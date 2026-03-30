@@ -61,7 +61,7 @@ Completely destroy and recreate the k3d DevSpace cluster. This is a destructive 
 
 ### Cluster Delete Failed
 
-**Troubleshooting:** Try `k3d cluster delete meta-workspace` directly, then retry.
+**Troubleshooting:** Try `k3d cluster delete ${CLUSTER_NAME}` directly, then retry.
 
 ### Cluster Create Failed
 
