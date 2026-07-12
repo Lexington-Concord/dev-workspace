@@ -1,5 +1,7 @@
 .claude/.archived/
 .claude/settings.local.json
+.claude/handoffs/
+.claude/worktrees/
 .debug
 .devspace
 .handoffs

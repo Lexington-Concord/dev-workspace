@@ -65,7 +65,7 @@ services:
   minutes-worker:
     path: ./services/minutes-worker
     type: worker
-    dev_port: 8080
+    dev_port: 8082  # host side; container health stays 8080. Avoids k3d serverlb's host:8080 (see dev-workspace#14)
     database: minutes_api
     enabled: true
     extra_env:
@@ -74,6 +74,10 @@ services:
       MINIO_SECRET_KEY: minioadmin
       MINIO_BUCKET: minutes-pipeline
       MINIO_SECURE: "false"
-      OLLAMA_BASE_URL: http://72.80.12.1:11434
+      # LLM drafting → LM Studio on the rig (192.168.4.24), OpenAI-compatible /v1
+      OLLAMA_BASE_URL: http://192.168.4.24:1234/v1
+      OLLAMA_MODEL: google/gemma-4-e4b
       OLLAMA_TIMEOUT_SECONDS: "1800"
-      WHISPER_API_URL: http://72.80.12.1:8100
+      # Whisper STT → faster-whisper server on lumin-1060 (192.168.4.33)
+      WHISPER_API_URL: http://192.168.4.33:8100
+      WHISPER_MODEL: deepdml/faster-whisper-large-v3-turbo-ct2
