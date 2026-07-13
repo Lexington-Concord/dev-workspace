@@ -1,0 +1,49 @@
+# Written for cw sprint dispatch — edit freely, re-run /setup to regenerate
+# Generated: 2026-07-12
+
+tracking:
+  system: github-issues
+  # Multi-repo workspace: tickets live in the org repos, not only the root.
+  # Service → repo mapping is in CLAUDE.md (Deferred Work Policy).
+  org: Lexington-Concord
+  repos:
+    - dev-workspace      # workspace root / platform / epics
+    - redact-api         # Redaction Assistant cartridge
+    - minutes-api
+    - minutes-worker
+    - minutes-portal
+  mcp_server: null
+  auto_create_issues: true
+  auto_close_on_complete: true
+
+sprints:
+  # Roll-forward sprint docs; committed tickets carry the sprint-N label.
+  docs_path: docs/sprints
+  label_pattern: "sprint-{n}"
+
+quality_gates:
+  - name: lint
+    command: "uv run ruff check ."
+  - name: typecheck
+    command: "uv run mypy ."
+  - name: test
+    command: "uv run pytest"
+
+review:
+  self_review: true
+  max_cycles: 3
+
+pr:
+  tool: gh
+  auto_create: false
+  branch_pattern: "{type}/{plan_id}"
+  base: main
+  template_path: null
+  labels: []
+  reviewers: []
+  auto_merge: false
+  draft_default: false
+  title_format: "{ticket-id}: {summary}"
+
+plan_exit:
+  mode: suggest
