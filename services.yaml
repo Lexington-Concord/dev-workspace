@@ -81,3 +81,10 @@ services:
       # Whisper STT → faster-whisper server on lumin-1060 (192.168.4.33)
       WHISPER_API_URL: http://192.168.4.33:8100
       WHISPER_MODEL: deepdml/faster-whisper-large-v3-turbo-ct2
+  redact-api:
+    path: ./services/redact-api
+    type: backend
+    hostname: redact-api
+    dev_port: 8002
+    database: redact_api
+    enabled: true
