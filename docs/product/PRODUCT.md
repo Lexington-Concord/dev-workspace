@@ -55,7 +55,7 @@ A cartridge is a service (or service pair) in this workspace:
 - UI surfaces mount as sections in `minutes-portal` (the portal is the
   appliance's front door, not a minutes-only app — rename is future debt).
 
-Formal conventions: tracked as a platform ticket (cartridge conventions doc).
+Formal conventions: [CARTRIDGE-CONVENTIONS.md](CARTRIDGE-CONVENTIONS.md).
 
 ## Business context
 
