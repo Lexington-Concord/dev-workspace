@@ -26,3 +26,6 @@
 [submodule "services/minutes-worker"]
 	path = services/minutes-worker
 	url = git@github.com:Lexington-Concord/minutes-worker.git
+[submodule "services/redact-api"]
+	path = services/redact-api
+	url = git@github.com:Lexington-Concord/redact-api.git
