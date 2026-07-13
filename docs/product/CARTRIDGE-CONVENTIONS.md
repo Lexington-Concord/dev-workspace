@@ -8,7 +8,7 @@ non-minutes cartridge and the worked example throughout.
 ## services.yaml entry
 
 A cartridge is one or more entries in `services.yaml` (header comment,
-`services.yaml:1-16`), each with seven fields:
+`services.yaml:1-18`), each with seven fields:
 
 - `path` — service directory, relative to repo root.
 - `type` — `backend | frontend | worker | library | cli | mobile`.
@@ -32,6 +32,7 @@ minutes-api:
   extra_env:
     RABBITMQ_URL: amqp://guest:guest@rabbitmq.__NAMESPACE__.svc.cluster.local:5672/
     MINIO_BUCKET: minutes-pipeline
+    # ...additional extra_env vars (REDIS_URL, MINIO_ENDPOINT, etc.) omitted here — see services.yaml
 ```
 
 `minutes-worker` is the same shape with `type: worker`. A cartridge that's a
