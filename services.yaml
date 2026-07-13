@@ -9,6 +9,9 @@
 #   database:  Database name (backend services only)
 #   enabled:   Whether to include in orchestration
 #
+# See docs/product/CARTRIDGE-CONVENTIONS.md for the cartridge module model
+# (services.yaml entry shape, entitlement flags, portal integration, substrate contract).
+#
 # Usage:
 #   - Templates are for template development (enabled by default)
 #   - Generated services go in services/ directory
