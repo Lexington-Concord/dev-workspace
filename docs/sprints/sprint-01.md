@@ -1,6 +1,6 @@
 # Sprint 01 — Redaction Assistant V1: prove the irreversible-apply safety loop
 
-**Dates:** 2026-07-13 → (open; set when dispatched)
+**Dates:** 2026-07-12 → (open)
 **Theme:** First non-minutes cartridge. Native-PDF redaction with verified
 burn-in, built verify-gate-first per [../product/REDACTION-SPEC.md](../product/REDACTION-SPEC.md).
 
