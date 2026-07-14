@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    name: Validate workspace config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: services.yaml parses and is well-formed
+        run: |
+          yq -e '.services | keys' services.yaml
+          # every enabled service entry must declare path, type, dev_port
+          yq -e '
+            .services | to_entries | map(select(.value.enabled == true)) |
+            all_c(.value.path != null and .value.type != null and .value.dev_port != null)
+          ' services.yaml
+
+      - name: dev_port uniqueness
+        run: |
+          dups=$(yq -r '.services[].dev_port' services.yaml | sort | uniq -d)
+          if [ -n "$dups" ]; then
+            echo "Duplicate dev_port(s): $dups" >&2
+            exit 1
+          fi
+
+      - name: shell scripts parse
+        run: |
+          fail=0
+          for f in scripts/*.sh; do
+            bash -n "$f" || { echo "syntax error: $f" >&2; fail=1; }
+          done
+          exit $fail
+
+      - name: k8s manifests parse
+        run: |
+          for f in k8s/*.yaml; do
+            yq -e 'true' "$f" >/dev/null
+          done
