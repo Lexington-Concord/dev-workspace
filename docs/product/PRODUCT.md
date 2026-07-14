@@ -59,7 +59,7 @@ Formal conventions: [CARTRIDGE-CONVENTIONS.md](CARTRIDGE-CONVENTIONS.md).
 
 ## Business context
 
-Strategy pages live in Notion (🏛️ Warren Computing → 🧩 Municipal AI
+Strategy pages live in the internal Notion workspace (🧩 Municipal AI
 Appliance — Platform & Cartridges). Standing decisions that bind this doc:
 
 - **Full open source (MIT), the service is the product** (Product Planning,

@@ -5,7 +5,7 @@ Data sensitivity picks the channel; the software is identical. This extends
 (does not replace) the Mar 2026 full-open-source decision: the code is public,
 the service is the product.
 
-## Channel 1 — Hosted SaaS (Warren Computing-run)
+## Channel 1 — Hosted SaaS (vendor-run)
 
 - Multi-tenant platform we operate; towns log in.
 - Cartridges are toggled **per tenant** via entitlement flags.
