@@ -76,13 +76,13 @@ pipelines:
       bash scripts/devspace-banner.sh STANDALONE meta-workspace "Deploying: all services"
       run_pipelines setup-infra
       build_images --all
-      create_deployments minutes-api minutes-portal minutes-worker minutes-worker-scheduler
+      create_deployments minutes-api minutes-portal minutes-worker minutes-worker-scheduler redact-api
   dev:
     run: |-
       bash scripts/devspace-banner.sh STANDALONE meta-workspace "Dev mode: all services"
       run_pipelines setup-infra
       build_images --all
-      create_deployments minutes-api minutes-portal minutes-worker minutes-worker-scheduler
+      create_deployments minutes-api minutes-portal minutes-worker minutes-worker-scheduler redact-api
       start_dev --all
   e2e-tests:
     run: |-
@@ -93,7 +93,7 @@ pipelines:
 
       run_pipelines setup-infra
       build_images --all
-      create_deployments minutes-api minutes-portal minutes-worker minutes-worker-scheduler
+      create_deployments minutes-api minutes-portal minutes-worker minutes-worker-scheduler redact-api
 
       # Wait for all services to be ready
       echo "Waiting for services to be ready..."

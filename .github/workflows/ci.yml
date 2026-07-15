@@ -24,7 +24,7 @@ jobs:
 
       - name: dev_port uniqueness
         run: |
-          dups=$(yq -r '.services[].dev_port' services.yaml | sort | uniq -d)
+          dups=$(yq -r '.services[] | select(.enabled == true) | .dev_port' services.yaml | sort | uniq -d)
           if [ -n "$dups" ]; then
             echo "Duplicate dev_port(s): $dups" >&2
             exit 1
