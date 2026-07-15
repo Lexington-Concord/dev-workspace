@@ -91,3 +91,6 @@ services:
     dev_port: 8002
     database: redact_api
     enabled: true
+    extra_env:
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq.__NAMESPACE__.svc.cluster.local:5672/
+      REDIS_URL: redis://redis.__NAMESPACE__.svc.cluster.local:6379/0
